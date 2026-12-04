@@ -90,13 +90,14 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private fun ensureChannel(){
         if(!homeActive||all.isEmpty())return
         val c=playback.channel
+        if(playback.vodTitle!=null)return
         if(c!=null&&all.any{ChannelIdentity.key(it)==ChannelIdentity.key(c)}&&playback.player!=null)return
         val mode=CajuzPrefs.startup(activity);if(mode=="idle"&&c==null)return
         val saved=activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).getString("last_identity","")
         val selected=all.firstOrNull{ChannelIdentity.key(it)==saved}?:favorites.firstOrNull()?:all.first()
         playback.tune(selected);if(first&&mode=="fullscreen")playback.showFull(true);first=false
     }
-    private fun zap(delta:Int){if(all.isEmpty()){owner.iptv("Ao vivo");return};val list=if(favorites.isNotEmpty())favorites else all;val current=playback.channel?.let{ChannelIdentity.key(it)};val i=list.indexOfFirst{ChannelIdentity.key(it)==current};playback.tune(list[Math.floorMod(if(i<0)0 else i+delta,list.size)])}
+    private fun zap(delta:Int){if(all.isEmpty()){owner.iptv("Ao vivo");return};val list=if(favorites.isNotEmpty())favorites else all;val current=playback.channel?.let{ChannelIdentity.key(it)};val i=list.indexOfFirst{ChannelIdentity.key(it)==current};playback.tune(list[Math.floorMod(if(i<0){if(delta>0)0 else list.size-1}else i+delta,list.size)])}
     private fun openPlayer(){if(playback.channel==null){if(all.isNotEmpty())playback.tune(favorites.firstOrNull()?:all.first())else owner.iptv("Ao vivo")}else playback.showFull(true)}
     private fun loadVod(refresh:Boolean){
         if(dead||catalogLoading)return;catalogLoading=refresh
@@ -199,7 +200,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
             Box(Modifier.offset(videoX,videoY).size(videoW,videoH).zIndex(5f).clip(RoundedCornerShape(if(playback.full)0.dp else TvTokens.playerRadius)).background(Color.Black).then(if(heroFocused&&!mini&&!playback.full)Modifier.border(2.dp,TvTokens.focus,RoundedCornerShape(TvTokens.playerRadius))else Modifier)){
                 AndroidView(factory={ctx->(LayoutInflater.from(ctx).inflate(R.layout.cajuz_home_player,null) as PlayerView).apply{isFocusable=false;isFocusableInTouchMode=false;descendantFocusability=android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS;useController=false}},modifier=Modifier.fillMaxSize(),update={view->if(view.player!==playback.player)view.player=playback.player;view.resizeMode=CajuzPrefs.resize(activity)})
                 if(playback.vodTitle==null){
-                    Box(Modifier.align(Alignment.TopStart).padding(10.dp).background(TvTokens.live,RoundedCornerShape(4.dp)).padding(horizontal=8.dp,vertical=3.dp)){Label("Ao vivo",size=if(mini)14.sp else 20.sp)}
+                    Box(Modifier.align(Alignment.TopStart).padding(10.dp).background(TvTokens.live,RoundedCornerShape(4.dp)).padding(horizontal=8.dp,vertical=3.dp)){Label(if(playback.channel!=null)"Ao vivo" else "TV",size=if(mini)14.sp else 20.sp)}
                     val ch=playback.channel;val n=all.indexOfFirst{ChannelIdentity.key(it)==ch?.let{c->ChannelIdentity.key(c)}}+1
                     if(n>0)Label(n.toString(),Modifier.align(Alignment.TopEnd).padding(10.dp).background(Color.Black.copy(alpha=.65f),RoundedCornerShape(4.dp)).padding(5.dp),size=if(mini)14.sp else 20.sp)
                     if(playback.program!=null)Meter(playback.progress,Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth())

@@ -76,7 +76,7 @@ final class BackupStore {
     }
     static synchronized void restore(Context c,Data data)throws Exception{
         JSONObject previous=getLibrary(c), oldPrefs=preferences(c);boolean seeded=c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE).getBoolean("seeded",false);
-        try{writeLibrary(c,data.library);writePrefs(c,data.preferences);if(!c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE).edit().putBoolean("seeded",true).commit())throw new IOException("Falha ao salvar estado");}
+        try{writeLibrary(c,data.library);writePrefs(c,data.preferences);if(!c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE).edit().putBoolean("seeded",true).putBoolean("ramysSeeded",true).commit())throw new IOException("Falha ao salvar estado");}
         catch(Exception e){try{writeLibrary(c,previous);writePrefs(c,oldPrefs);c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE).edit().putBoolean("seeded",seeded).commit();}catch(Exception rollback){e.addSuppressed(rollback);}throw e;}
         // Old guide caches may belong to different sources with reused IDs.
         File[] cached=c.getFilesDir().listFiles();if(cached!=null)for(File f:cached)if(f.isFile()&&f.getName().startsWith("epg-"))f.delete();

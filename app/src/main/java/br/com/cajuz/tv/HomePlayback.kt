@@ -43,7 +43,7 @@ class HomePlayback(private val activity: Activity) {
         if(!active||destroyed)return
         val target=ChannelIdentity.key(c)
         if(vodTitle==null&&channel?.let{ChannelIdentity.key(it)}==target&&player!=null&&!liveFailed)return
-        vodTitle=null;channel=c;program=null;next=null;progress=0f;status="Conectando…";ready=false;liveFailed=false
+        player?.stop();mediaSerial++;vodTitle=null;channel=c;program=null;next=null;progress=0f;status="Conectando…";ready=false;liveFailed=false
         val generation=++serial
         worker.execute{
             var options=listOf(c)
@@ -57,7 +57,7 @@ class HomePlayback(private val activity: Activity) {
             handler.post{if(active&&generation==serial){alternatives=options;index=0;if(options.isEmpty()){status="Canal indisponível";player?.stop();liveFailed=true}else startLive(options[0])}}
         }
     }
-    private fun getPlayer():ExoPlayer {
+    private fun obtainPlayer():ExoPlayer {
         player?.let{return it}
         val ds=DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(10000).setReadTimeoutMs(15000).setUserAgent("CajuzTV/1.1")
         val p=ExoPlayer.Builder(activity).setMediaSourceFactory(DefaultMediaSourceFactory(ds)).build()
@@ -73,7 +73,7 @@ class HomePlayback(private val activity: Activity) {
         val generation=serial;worker.execute{val guide=EpgStore.schedule(activity,c);handler.post{if(active&&serial==generation&&channel===c){schedule=guide;updateProgram()}}}
         playUri(c.url)
     }
-    private fun playUri(url:String){val p=getPlayer();val token=++mediaSerial;p.volume=if(full)1f else 0f;p.setMediaItem(MediaItem.Builder().setUri(url).setMediaId(token.toString()).build());p.prepare();p.play();handler.postDelayed({if(active&&mediaSerial==token&&p.playbackState!=Player.STATE_READY&&p.playbackState!=Player.STATE_ENDED)failed(token)},22000)}
+    private fun playUri(url:String){val p=obtainPlayer();val token=++mediaSerial;p.volume=if(full)1f else 0f;p.setMediaItem(MediaItem.Builder().setUri(url).setMediaId(token.toString()).build());p.prepare();p.play();handler.postDelayed({if(active&&mediaSerial==token&&p.playbackState!=Player.STATE_READY&&p.playbackState!=Player.STATE_ENDED)failed(token)},22000)}
     private fun failed(token:Int){handler.post{if(!active||token!=mediaSerial)return@post;mediaSerial++;ready=false;if(vodTitle==null&&CajuzPrefs.failover(activity)&&index+1<alternatives.size){startLive(alternatives[++index])}else{liveFailed=true;player?.stop();status="Transmissão indisponível"}}}
     fun playVod(item:VodCatalog.Item){if(!active)return;resumeChannel=channel?.let{ChannelIdentity.key(it)};serial++;vodTitle=item.name;program=null;next=null;ready=false;showFull(true);playUri(item.url)}
     fun leaveFull(channels:List<MainActivity.Channel>){if(vodTitle!=null){vodTitle=null;player?.stop();val target=resumeChannel;channel=null;showFull(false);channels.firstOrNull{ChannelIdentity.key(it)==target}?.let{tune(it)}}else showFull(false)}

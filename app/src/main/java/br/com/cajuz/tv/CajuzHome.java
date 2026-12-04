@@ -42,7 +42,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
         menu=column();menu.setPadding(dp(15),dp(20),dp(12),dp(15));menu.setBackgroundColor(0xff101114);sideScroll.addView(menu);
         addView(sideScroll,new LayoutParams(dp(174),-1));
         scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);page=column();page.setPadding(dp(22),dp(20),dp(22),dp(22));scroll.addView(page);addView(scroll,new LayoutParams(0,-1,1));
-        live=new LivePreview(a);watchArt=new WatchArt(a,()->{refreshArtwork();refreshTv();});watchArt.setScale(0.65f);tvHome=new TvHomeView(a,this);addView(tvHome,new LayoutParams(-1,-1));rebuildMenu();render(false);recs.addListener(this);getViewTreeObserver().addOnGlobalFocusChangeListener(focusWatcher);
+        live=new LivePreview(a);watchArt=new WatchArt(a,()->handler.post(()->{refreshArtwork();refreshTv();}));watchArt.setScale(0.65f);tvHome=new TvHomeView(a,this);addView(tvHome,new LayoutParams(-1,-1));rebuildMenu();render(false);recs.addListener(this);getViewTreeObserver().addOnGlobalFocusChangeListener(focusWatcher);
     }
     int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     LinearLayout column(){LinearLayout l=new LinearLayout(activity);l.setOrientation(VERTICAL);return l;}
