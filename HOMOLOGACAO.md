@@ -1,4 +1,4 @@
-# Checklist de homologação 1.0.0-RC1
+# Checklist de homologação 1.0.0-RC2
 Estado inicial: testes físicos não realizados.
 | Caso | Resultado exigido |
 |---|---|
@@ -20,7 +20,7 @@ Estado inicial: testes físicos não realizados.
 - Homologação física em pelo menos dois modelos representativos.
 - Assinatura permanente configurada e teste de atualização.
 - Coleta externa IPTV-ORG EPG validada e fontes adicionais verificadas.
-- Backup/exportação e migração SQLite ainda não implementados.
+- Validar exportação e restauração RC2 na TV, incluindo arquivo inválido, cancelamento e preservação de favoritos; migração SQLite pendente.
 - Medições de memória e reprodução contínua; teste de rede local.
 - Listas adicionais do repositório Ramys não estão pré-configuradas; validar disponibilidade e direitos, formato e tamanho.
 Não publicar como versão estável antes de resolver pendências críticas.

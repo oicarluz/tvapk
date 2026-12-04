@@ -40,3 +40,6 @@ Grades paginadas (6 categorias por página, 12 cards por fileira, 24 por página
 
 ## 1.0.0-rc1 — candidata à homologação
 Correção de compilação da 0.12.0: o callback de atualização da Home usa referência de método, evitando leitura de campos finais antes do construtor. O CI exige testes de regressão e verificação criptográfica do APK. A compilação automática continua debug; compilação assinada permanente é manual e falha se as credenciais ou a impressão digital esperada não estiverem disponíveis. Consulte DISTRIBUICAO.md e HOMOLOGACAO.md. Não é uma versão estável homologada.
+
+## 1.0.0-rc2
+Backup manual local com Android Storage Access Framework: exportação compactada da biblioteca e das preferências Cajuz permitidas, validação de formato, tamanho e campos antes da confirmação, restauração substitutiva com escrita atômica da biblioteca e tentativa de rollback em falha de preferências. Não exporta chaves de API, conta de streaming, apps fixados do Free My TV ou caches XMLTV. URLs podem conter credenciais e o arquivo não é cifrado. Limite 32 MiB descompactados, 100 listas e 100 mil entradas; uma biblioteca maior exige outra estratégia. Teste físico pendente.

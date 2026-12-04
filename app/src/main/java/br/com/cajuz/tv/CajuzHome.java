@@ -107,7 +107,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     void renderSettings(){
         heading(settingsPage.isEmpty()?"Configurações":settingsPage);
         if(settingsPage.isEmpty()){
-            for(String group:new String[]{"Tela inicial","Aparência","Listas IPTV","Visibilidade dos canais","Reprodução","Guia de programação","Filmes e séries","Aplicativos","Controle remoto e sistema","Configurar pelo celular","Sobre o Cajuz TV"})settingGroup(group);
+            for(String group:new String[]{"Tela inicial","Aparência","Listas IPTV","Visibilidade dos canais","Reprodução","Guia de programação","Filmes e séries","Aplicativos","Controle remoto e sistema","Configurar pelo celular","Backup e restauração","Sobre o Cajuz TV"})settingGroup(group);
             return;
         }
         add(page,button("‹  Todas as configurações",()->{settingsPage="";render(true);},false),-1,40,10);
@@ -134,7 +134,8 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             settingRow("Controle remoto, entradas e launcher original","Configurações avançadas",this::settings);
             settingRow("Configurações do Android","",()->{try{activity.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));}catch(Exception e){toast("Configurações indisponíveis");}});break;
           case "Configurar pelo celular":settingRow("Iniciar sessão local","QR Code · 10 minutos",()->{if(phoneSetup!=null)phoneSetup.close();phoneSetup=new PhoneSetup(activity);phoneSetup.show();});hint("Celular e TV na mesma rede privada. Cada pedido exige aprovação na TV.");break;
-          case "Sobre o Cajuz TV":hint("Cajuz TV 1.0.0-RC1 · versão de homologação\nBase Free My TV · MIT\nPlayer Media3 / ExoPlayer");
+          case "Backup e restauração":settingRow("Exportar ou restaurar backup","Arquivo local",()->iptv("Backup"));break;
+          case "Sobre o Cajuz TV":hint("Cajuz TV 1.0.0-RC2 · versão de homologação\nBase Free My TV · MIT\nPlayer Media3 / ExoPlayer");
             settingRow("Restaurar preferências visuais e de reprodução","Não altera listas e favoritos",()->new AlertDialog.Builder(activity).setTitle("Restaurar preferências do Cajuz?").setNegativeButton("Cancelar",null).setPositiveButton("Restaurar",(d,i)->{CajuzPrefs.prefs(activity).edit().clear().apply();rebuildMenu();applyMenuMode();render(true);}).show());break;
         }
     }
