@@ -25,3 +25,6 @@ Home com menu lateral recolhível conforme foco, canais favoritos diretamente ac
 
 ## 0.8.0
 Guia visual XMLTV em janelas de três horas, filtro de favoritos, associação manual de IDs EPG e fonte compartilhada além das fontes individuais. Cache validado e substituído atomicamente, atualização ao abrir IPTV quando o cache tem mais de seis horas, atualização manual, leitura XML/GZ progressiva com limite de 100 MiB descompactados. Home mostra programa atual e próximo quando disponíveis. A geração externa via IPTV-ORG EPG requer seleção e validação de fontes autorizadas; não há URL pública presumida nem coleta configurada ainda. Horários seguem fuso do dispositivo. Testes em TV pendentes.
+
+## 0.9.0
+Catálogo cinematográfico: capas e serviços reais via Recs, filtros por serviço e busca limitada às recomendações disponíveis (não busca global TMDB), detalhes com abertura de título quando há deep link e do serviço nos demais casos. Continue assistindo via WatchNext/Plex quando os provedores e permissões oferecem dados; imagens por WatchArt e progresso informado pelo serviço. Ícones reais dos aplicativos instalados, fixação/desafixação e reordenação via OK longo, correção da lista inicial nula. Sem chave TMDB ou serviços configurados não se inventam recomendações. A reprodução continua nos serviços autorizados e sujeitos à conta. Não foram realizados testes físicos.
