@@ -36,7 +36,15 @@ jobs:
           gradle-version: '8.10.2'
       - run: python3 tools/prepare-launcher.py upstream
       - name: Regression tests and build
-        run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
+        run: |
+          set -o pipefail
+          gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/cajuz-build.log" && exit 0
+          if grep -qiE 'status code 429|Too Many Requests|status code 503' "$RUNNER_TEMP/cajuz-build.log"; then
+            sleep 8
+            gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
+          else
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
