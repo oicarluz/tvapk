@@ -75,6 +75,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     Bitmap tvWatchArt(WatchNext.Item item){return watchArt.get(item.pictureUri,item.pictureKey,item.bannerKey,item.pkg);}
     Bitmap tvRecArt(Recs.Pick p){Backdrop b=recs.backdrop(p);return b==null?null:b.image;}
     void tvSettings(){select("Configurações");}
+    void tvBulkFavorites(){activity.startActivity(new Intent(activity,MainActivity.class).putExtra("cajuz_tab","Visibilidade").putExtra("bulk_favorites",true));}
     void tvPin(){ArrayList<String> pins=new ArrayList<>(HomeApps.shelfPackages(activity));ArrayList<String[]> available=new ArrayList<>();for(String[] item:HomeApps.launchable(activity))if(item.length>=2&&!pins.contains(item[0])&&!item[0].equals(activity.getPackageName()))available.add(item);if(available.isEmpty()){toast("Todos os apps disponíveis já estão fixados");return;}new AlertDialog.Builder(activity).setTitle("Fixar aplicativo").setItems(available.stream().map(a->a[1]).toArray(String[]::new),(di,i)->{pins.add(available.get(i)[0]);Prefs.setShelf(pins);refreshTv();}).show();}
     void select(String s){boolean was=tvSection();boolean wasHome=section.equals("Início");if(wasHome&&!s.equals("Início"))tvHome.pause();if(!section.equals(s)){provider="";catalogQuery="";settingsPage="";}section=s;if(was&&!tvSection())live.pause();hero=null;rebuildMenu();render(true);if(active&&!was&&tvSection())live.resume(true,false);if(active&&!wasHome&&section.equals("Início"))tvHome.resume();}
     void openPackage(String p){Intent i=HomeApps.launchIntent(activity.getPackageManager(),p);if(i!=null)try{activity.startActivity(i);Recent.note(activity,p);}catch(Exception e){toast("Não foi possível abrir o aplicativo");}}
@@ -126,7 +127,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             settingChoice("Menu lateral","menu","auto",new String[]{"auto","expanded","compact"},new String[]{"Recolher pelo foco","Sempre expandido","Sempre compacto"});
             settingChoice("Cor de destaque do launcher","accent","red",new String[]{"red","blue","green","purple"},new String[]{"Vermelho alaranjado","Azul","Verde","Roxo"});break;
           case "Listas IPTV":settingRow("Minhas listas","Ativar, desativar, importar, editar",()->iptv("Listas"));break;
-          case "Visibilidade dos canais":settingRow("Gerenciar canais","Ocultar e reexibir",()->iptv("Visibilidade"));settingRow("Canais ocultos","",()->iptv("Ocultos"));break;
+          case "Visibilidade dos canais":settingRow("Ocultar canais em lote","Selecionar vários ou todos",()->iptv("Visibilidade"));settingRow("Canais ocultos","",()->iptv("Ocultos"));break;
           case "Reprodução":
             settingToggle("Som na prévia da Home","previewSound",true);settingToggle("Trocar fonte quando falhar","failover",true);
             settingChoice("Proporção da imagem","resize","fit",new String[]{"fit","zoom","fill"},new String[]{"Original","Preencher com corte","Esticar"});break;

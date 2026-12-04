@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
   final android.util.LruCache<String,Bitmap> cache=new android.util.LruCache<String,Bitmap>(8*1024*1024){protected int sizeOf(String k,Bitmap b){return b.getByteCount();}};
   final ArrayList<Source> sources=new ArrayList<>();
   final HashSet<String> hidden=new HashSet<>(), favorites=new HashSet<>(), hiddenGroups=new HashSet<>(), hiddenCountries=new HashSet<>();
-  final HashSet<String> selected=new HashSet<>(); String vMode="Todos",vSource="",vGroup="",vCountry="",vQuery=""; int vPage=0;
+  final HashSet<String> selected=new HashSet<>(); String vMode="Visíveis",vSource="",vGroup="",vCountry="",vQuery=""; int vPage=0; boolean vOnlyFavorites=false,vActiveOnly=false; Set<String> vScope=null; LinearLayout bulkBar; TextView bulkSummary;
   final HashMap<String,ArrayList<Programme>> guide=new HashMap<>();
   LinearLayout root, content, nav; ScrollView scroll;
   String tab="Início", query="", listFilter="";
@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
   static class Programme {String title,desc; long start,end;}
   static class Parsed {ArrayList<Channel> channels=new ArrayList<>();String epg="";}
   int d(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
-  @Override public void onCreate(Bundle b){super.onCreate(b); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); load(); seedDefaults(); seedRequestedLists(); migrateIdentity(); String requested=getIntent().getStringExtra("cajuz_tab");if(requested!=null)tab=requested;show(); String requestedChannel=getIntent().getStringExtra("cajuz_channel");if(requestedChannel!=null){outer:for(Source source:sources)if(source.enabled)for(Channel c:source.channels)if((requestedChannel.equals(c.key())||requestedChannel.equals(ChannelIdentity.key(c)))&&!isHidden(c)){play(c);break outer;}} if(handlePhoneRequest()||tab.equals("Backup"))return; refreshAllEpg(false); for(Source source:sources){if(source.enabled && source.channels.isEmpty() && http(source.url)){importList(source.url,null,source);break;}}}
+  @Override public void onCreate(Bundle b){super.onCreate(b); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); load(); seedDefaults(); seedRequestedLists(); migrateIdentity(); String requested=getIntent().getStringExtra("cajuz_tab");if(requested!=null)tab=requested;if(tab.equals("Visibilidade")||tab.equals("Ocultos")){resetVisibility(tab.equals("Ocultos")?"Ocultos":"Visíveis");vOnlyFavorites=getIntent().getBooleanExtra("bulk_favorites",false);vActiveOnly=vOnlyFavorites;}show(); String requestedChannel=getIntent().getStringExtra("cajuz_channel");if(requestedChannel!=null){outer:for(Source source:sources)if(source.enabled)for(Channel c:source.channels)if((requestedChannel.equals(c.key())||requestedChannel.equals(ChannelIdentity.key(c)))&&!isHidden(c)){play(c);break outer;}} if(handlePhoneRequest()||tab.equals("Backup"))return; refreshAllEpg(false); for(Source source:sources){if(source.enabled && source.channels.isEmpty() && http(source.url)){importList(source.url,null,source);break;}}}
   boolean handlePhoneRequest(){
     Intent i=getIntent();String action=i.getStringExtra("phone_action");if(action==null)return false;i.removeExtra("phone_action");
     String value=i.getStringExtra("phone_value"),id=i.getStringExtra("phone_id"),mode=i.getStringExtra("phone_mode");
@@ -71,8 +71,8 @@ public class MainActivity extends Activity {
     inPlayer=false; root=row();root.setGravity(Gravity.TOP);root.setBackgroundColor(BG);setContentView(root);
     nav=column();nav.setPadding(d(20),d(22),d(8),d(12));nav.setBackgroundColor(0xff15161d);ScrollView menuScroll=new ScrollView(this);menuScroll.setFillViewport(true);menuScroll.setVerticalScrollBarEnabled(false);menuScroll.addView(nav);root.addView(menuScroll,new LinearLayout.LayoutParams(d(164),-1));
     TextView brand=text("CAJUZ TV",22,RED);brand.setTypeface(null,Typeface.BOLD);add(nav,brand,-1,56);
-    for(String n:new String[]{"Início","Ao vivo","Favoritos","Guia","Buscar","Listas","Visibilidade","Ocultos"}){TextView b=button((n.equals(tab)?"●  ":"")+n,()->{tab=n;query="";listFilter="";categoryPage=0;show();});add(nav,b,-1,46);}
-    scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);root.addView(scroll,new LinearLayout.LayoutParams(0,-1,1));content=column();content.setPadding(d(24),d(20),d(20),d(24));scroll.addView(content);
+    for(String n:new String[]{"Início","Ao vivo","Favoritos","Guia","Buscar","Listas","Visibilidade","Ocultos"}){TextView b=button((n.equals(tab)?"●  ":"")+n,()->{if(n.equals("Visibilidade")||n.equals("Ocultos"))resetVisibility(n.equals("Ocultos")?"Ocultos":"Visíveis");else selected.clear();tab=n;query="";listFilter="";categoryPage=0;show();});add(nav,b,-1,46);}
+    scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);LinearLayout main=column();root.addView(main,new LinearLayout.LayoutParams(0,-1,1));bulkBar=null;if(tab.equals("Visibilidade")||tab.equals("Ocultos")){bulkBar=column();bulkBar.setPadding(d(24),d(10),d(10),0);bulkBar.setBackgroundColor(0xff1b1e26);main.addView(bulkBar,new LinearLayout.LayoutParams(-1,-2));}main.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));content=column();content.setPadding(d(24),d(20),d(20),d(24));scroll.addView(content);
     if(tab.equals("Listas")){lists();return;}
     if(tab.equals("Backup")){backupPage();return;}
     if(tab.equals("Guia")){epgPage();return;}
@@ -102,6 +102,7 @@ public class MainActivity extends Activity {
       add(filter,button("Filtrar lista",()->{String[] a=new String[sources.size()];for(int i=0;i<a.length;i++)a[i]=sources.get(i).name+(sources.get(i).enabled?"":" (desativada)");new AlertDialog.Builder(this).setTitle("Selecionar lista").setItems(a,(x,i)->{listFilter=sources.get(i).id;categoryPage=0;show();}).show();}),-2,42);
     }
     if(all.isEmpty()){note("Nenhum canal nesta seleção.");return;}
+    final ArrayList<Channel> bulkScope=new ArrayList<>(all);add(content,button("Selecionar / ocultar em lote ("+bulkScope.size()+")",()->openBulk(bulkScope)),-1,48);
     LinkedHashMap<String,ArrayList<Channel>> groups=new LinkedHashMap<>();
     for(Channel c:all)groups.computeIfAbsent(c.group.isEmpty()?"Outros canais":c.group,k->new ArrayList<>()).add(c);
     ArrayList<Map.Entry<String,ArrayList<Channel>>> categories=new ArrayList<>(groups.entrySet());int pageSize=6,last=Math.max(0,(categories.size()-1)/pageSize);categoryPage=Math.min(categoryPage,last);
@@ -115,7 +116,7 @@ public class MainActivity extends Activity {
     if(channels.size()>n)add(r,button("Ver todos ("+channels.size()+")",()->groupPage(name,channels)),160,142);
   }
   void groupPage(String name,List<Channel> channels){groupPage(name,channels,0);}
-  void groupPage(String name,List<Channel> channels,int page){content.removeAllViews();title(name+" • "+channels.size());LinearLayout controls=row();add(content,controls,-1,-2);add(controls,button("Voltar",()->show()),100,42);int limit=24,last=Math.max(0,(channels.size()-1)/limit);add(controls,button("‹",()->{if(page>0)groupPage(name,channels,page-1);}),60,42);add(controls,text((page+1)+"/"+(last+1),14,GRAY),-2,42);add(controls,button("›",()->{if(page<last)groupPage(name,channels,page+1);}),60,42);LinearLayout r=null;int n=0;for(int i=page*limit;i<Math.min(channels.size(),(page+1)*limit);i++){Channel c=channels.get(i);if(n++%4==0){r=row();r.setGravity(Gravity.TOP);add(content,r,-1,-2);}add(r,card(c),170,142);}scroll.scrollTo(0,0);controls.getChildAt(0).requestFocus();}
+  void groupPage(String name,List<Channel> channels,int page){content.removeAllViews();title(name+" • "+channels.size());LinearLayout controls=row();add(content,controls,-1,-2);add(controls,button("Voltar",()->show()),100,42);add(controls,button("Ocultar em lote",()->openBulk(channels)),-2,42);int limit=24,last=Math.max(0,(channels.size()-1)/limit);add(controls,button("‹",()->{if(page>0)groupPage(name,channels,page-1);}),60,42);add(controls,text((page+1)+"/"+(last+1),14,GRAY),-2,42);add(controls,button("›",()->{if(page<last)groupPage(name,channels,page+1);}),60,42);LinearLayout r=null;int n=0;for(int i=page*limit;i<Math.min(channels.size(),(page+1)*limit);i++){Channel c=channels.get(i);if(n++%4==0){r=row();r.setGravity(Gravity.TOP);add(content,r,-1,-2);}add(r,card(c),170,142);}scroll.scrollTo(0,0);controls.getChildAt(0).requestFocus();}
   View card(Channel c){
     LinearLayout l=column();l.setPadding(d(9),d(8),d(9),d(8));focus(l);
     FrameLayout image=new FrameLayout(this);image.setBackground(shape(0xff292b35,7,0));l.addView(image,new LinearLayout.LayoutParams(-1,d(66)));
@@ -127,7 +128,7 @@ public class MainActivity extends Activity {
     l.setOnClickListener(v->{if(isHidden(c))options(c);else play(c);});l.setOnLongClickListener(v->{options(c);return true;});l.setOnKeyListener((v,k,event)->{if(k==KeyEvent.KEYCODE_MENU&&event.getAction()==KeyEvent.ACTION_UP){options(c);return true;}return false;});return l;
   }
   void loadLogo(String url,ImageView v){if(!http(url)||isDestroyed()||logos.isShutdown())return;Bitmap b=cache.get(url);if(b!=null){v.setImageBitmap(b);return;}logos.execute(()->{try(InputStream in=open(url)){byte[] bytes=readBytes(in,2*1024*1024);BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.length,o);o.inSampleSize=Math.max(1,Math.max(o.outWidth,o.outHeight)/300);o.inJustDecodeBounds=false;Bitmap im=BitmapFactory.decodeByteArray(bytes,0,bytes.length,o);if(im!=null){cache.put(url,im);runOnUiThread(()->{if(!isDestroyed()&&v.isAttachedToWindow())v.setImageBitmap(im);});}}catch(Exception ignored){}});}
-  void options(Channel c){String[] a={isHidden(c)?"Reexibir canal":"Ocultar canal",isFavorite(c)?"Remover favorito":"Adicionar favorito","Programação","Assistir","Fontes e qualidade","Associar EPG"};new AlertDialog.Builder(this).setTitle(c.name).setItems(a,(di,i)->{if(i==0){if(isHidden(c)&&Visibility.rule(c,hiddenGroups,hiddenCountries)){toast("Remova a regra de ocultação nas configurações");return;}setHidden(c,!isHidden(c));save();show();}if(i==1){toggleFavorite(c);save();show();}if(i==2)programme(c);if(i==3){if(isHidden(c))toast("Reexiba o canal primeiro");else play(c);}if(i==4)sourceOptions(c);if(i==5)mapEpg(c);}).show();}
+  void options(Channel c){String[] a={isHidden(c)?"Reexibir canal":"Ocultar canal",isFavorite(c)?"Remover favorito":"Adicionar favorito","Programação","Assistir","Fontes e qualidade","Associar EPG","Ocultar em lote"};new AlertDialog.Builder(this).setTitle(c.name).setItems(a,(di,i)->{if(i==0){if(isHidden(c)&&Visibility.rule(c,hiddenGroups,hiddenCountries)){toast("Remova a regra de ocultação nas configurações");return;}setHidden(c,!isHidden(c));save();show();}if(i==1){toggleFavorite(c);save();show();}if(i==2)programme(c);if(i==3){if(isHidden(c))toast("Reexiba o canal primeiro");else play(c);}if(i==4)sourceOptions(c);if(i==5)mapEpg(c);if(i==6){resetVisibility("Visíveis");vActiveOnly=true;vGroup=Visibility.group(c);selected.add(ChannelIdentity.key(c));tab="Visibilidade";show();}}).show();}
   void toggle(Set<String> s,String k){if(!s.remove(k))s.add(k);}
   void programme(Channel c){List<Programme> ps=schedule(c);StringBuilder sb=new StringBuilder();SimpleDateFormat fmt=new SimpleDateFormat("dd/MM HH:mm",Locale.getDefault());long now=System.currentTimeMillis();if(ps!=null)for(Programme p:ps)if(p.end>now&&sb.length()<12000)sb.append(fmt.format(new Date(p.start))).append(" — ").append(p.title).append(p.desc==null||p.desc.isEmpty()?"":"\n"+p.desc).append("\n\n");new AlertDialog.Builder(this).setTitle(c.name+" • Programação").setMessage(sb.length()==0?"Nenhum programa disponível. Configure XMLTV na lista.":sb.toString()).setPositiveButton("Fechar",null).show();}
   List<Programme> schedule(Channel c){
@@ -224,61 +225,74 @@ public class MainActivity extends Activity {
   void migrateIdentity(){boolean changed=false;for(Source source:sources)for(Channel c:source.channels){String id=ChannelIdentity.key(c);if(hidden.contains(c.key())||hidden.contains(c.stableKey()))changed|=hidden.add(id);if(favorites.contains(c.key())||favorites.contains(c.stableKey()))changed|=favorites.add(id);}if(changed)save();}
   String countryLabel(String c){return c.equals("?")?"Não informado":new Locale("",c).getDisplayCountry(new Locale("pt","BR"));}
   void choose(String title,List<String> values,Got got){new AlertDialog.Builder(this).setTitle(title).setItems(values.toArray(new String[0]),(d,i)->got.value(values.get(i))).show();}
+  void resetVisibility(String mode){selected.clear();vMode=mode;vSource="";vGroup="";vCountry="";vQuery="";vPage=0;vScope=null;vOnlyFavorites=false;vActiveOnly=false;}
+  void openBulk(List<Channel> scope){resetVisibility("Visíveis");vScope=new HashSet<>();for(Channel c:scope)vScope.add(ChannelIdentity.key(c));vActiveOnly=true;tab="Visibilidade";show();}
+  void filterChanged(){selected.clear();vPage=0;show();}
+  void weighted(LinearLayout row,TextView b){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,d(44),1);p.rightMargin=d(8);row.addView(b,p);b.setSingleLine(true);b.setEllipsize(android.text.TextUtils.TruncateAt.END);}
+  void selectionSummary(int total){if(bulkSummary!=null)bulkSummary.setText(selected.size()+" selecionados · "+total+" resultados");}
   void visibility(){
     title("Visibilidade dos canais");
-    ArrayList<Channel> all=new ArrayList<>(), filtered=new ArrayList<>();
-    TreeSet<String> groups=new TreeSet<>(), countries=new TreeSet<>();
-    int count=0,activeCount=0;
-    for(Source src:sources)for(Channel c:src.channels){all.add(c);groups.add(Visibility.group(c));countries.add(c.country.isEmpty()?"?":c.country);if(isHidden(c))count++;else if(src.enabled)activeCount++;}
-    note("Canais e fontes • "+all.size()+" entradas cadastradas");
     if(tab.equals("Ocultos"))vMode="Ocultos";
-    LinearLayout filters=row();add(content,filters,-1,-2);
-    add(filters,button("Estado: "+vMode,()->choose("Visibilidade",Arrays.asList("Todos","Visíveis","Ocultos"),v->{tab="Visibilidade";vMode=v;vPage=0;show();})),-2,42);
-    add(filters,button("Lista",()->{ArrayList<String> names=new ArrayList<>();names.add("Todas as listas");for(Source src:sources)names.add(src.name+(src.enabled?"":" (desativada)"));new AlertDialog.Builder(this).setTitle("Filtrar lista").setItems(names.toArray(new String[0]),(di,i)->{vSource=i==0?"":sources.get(i-1).id;vPage=0;show();}).show();}),-2,42);
-    add(filters,button("Categoria",()->{ArrayList<String> values=new ArrayList<>(groups);values.add(0,"Todas");choose("Categoria",values,v->{vGroup=v.equals("Todas")?"":v;vPage=0;show();});}),-2,42);
-    add(filters,button("País",()->{ArrayList<String> codes=new ArrayList<>(countries);ArrayList<String> names=new ArrayList<>();names.add("Todos");for(String code:codes)names.add(countryLabel(code));new AlertDialog.Builder(this).setTitle("País").setItems(names.toArray(new String[0]),(di,i)->{vCountry=i==0?"":codes.get(i-1);vPage=0;show();}).show();}),-2,42);
-    add(content,button("Buscar"+(vQuery.isEmpty()?"":" • "+vQuery),()->{EditText e=new EditText(this);e.setSingleLine(true);e.setText(vQuery);new AlertDialog.Builder(this).setTitle("Nome do canal").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Aplicar",(di,i)->{vQuery=e.getText().toString().trim();vPage=0;show();}).show();}),-1,42);
+    ArrayList<Channel> all=new ArrayList<>();
+    TreeSet<String> groups=new TreeSet<>(),countries=new TreeSet<>();
+    HashSet<String> active=new HashSet<>();for(Source src:sources){if(src.enabled)active.add(src.id);for(Channel c:src.channels){all.add(c);groups.add(Visibility.group(c));countries.add(c.country.isEmpty()?"?":c.country);}}
+    LinkedHashMap<String,Channel> matches=new LinkedHashMap<>();
     for(Channel c:all){
-      if(!vSource.isEmpty()&&!vSource.equals(c.source))continue;
-      if(!vGroup.isEmpty()&&!vGroup.equals(Visibility.group(c)))continue;
-      if(!vCountry.isEmpty()&&!vCountry.equals(c.country.isEmpty()?"?":c.country))continue;
+      String id=ChannelIdentity.key(c);
+      if(vScope!=null&&!vScope.contains(id)||vOnlyFavorites&&!isFavorite(c)||vActiveOnly&&!active.contains(c.source))continue;
+      if(!vSource.isEmpty()&&!vSource.equals(c.source)||!vGroup.isEmpty()&&!vGroup.equals(Visibility.group(c))||!vCountry.isEmpty()&&!vCountry.equals(c.country.isEmpty()?"?":c.country))continue;
       if(!vQuery.isEmpty()&&!c.name.toLowerCase(Locale.ROOT).contains(vQuery.toLowerCase(Locale.ROOT)))continue;
-      if(vMode.equals("Visíveis")&&isHidden(c)||vMode.equals("Ocultos")&&!isHidden(c))continue;
-      filtered.add(c);
+      boolean hiddenNow=isHidden(c);if(vMode.equals("Visíveis")&&hiddenNow||vMode.equals("Ocultos")&&!hiddenNow)continue;
+      matches.putIfAbsent(id,c);
     }
-    final ArrayList<Channel> matching=new ArrayList<>(ChannelIdentity.collapse(this,filtered));filtered.clear();filtered.addAll(matching);
-    if(!vGroup.isEmpty()||(!vCountry.isEmpty()&&!vCountry.equals("?"))){
-      LinearLayout rules=row();add(content,rules,-1,-2);
-      if(!vGroup.isEmpty())add(rules,button(hiddenGroups.contains(vGroup)?"Reexibir categoria":"Ocultar categoria",()->rule(hiddenGroups,vGroup,"categoria")),-2,42);
-      if(!vCountry.isEmpty()&&!vCountry.equals("?"))add(rules,button(hiddenCountries.contains(vCountry)?"Reexibir país":"Ocultar país",()->rule(hiddenCountries,vCountry,"país")),-2,42);
-    }
-    if(!hiddenGroups.isEmpty()||!hiddenCountries.isEmpty())add(content,button("Regras de ocultação ativas",()->{
-      ArrayList<String> keys=new ArrayList<>(hiddenGroups), names=new ArrayList<>();for(String k:keys)names.add("Categoria: "+k);ArrayList<String> cs=new ArrayList<>(hiddenCountries);for(String k:cs)names.add("País: "+countryLabel(k));
-      new AlertDialog.Builder(this).setTitle("Remover regra").setItems(names.toArray(new String[0]),(di,i)->{if(i<keys.size())hiddenGroups.remove(keys.get(i));else hiddenCountries.remove(cs.get(i-keys.size()));save();show();}).show();
-    }),-1,42);
-    LinearLayout actions=row();add(content,actions,-1,-2);
-    add(actions,button("Selecionar resultados ("+filtered.size()+")",()->{for(Channel c:filtered)selected.add(ChannelIdentity.key(c));show();}),-2,42);
-    add(actions,button("Limpar seleção",()->{selected.clear();show();}),-2,42);
-    LinearLayout bulk=row();add(content,bulk,-1,-2);
-    add(bulk,button("Ocultar selecionados",()->bulkVisibility(all,true)),-2,42);
-    add(bulk,button("Reexibir selecionados",()->bulkVisibility(all,false)),-2,42);
-    TextView summary=text(selected.size()+" selecionados • "+filtered.size()+" resultados",14,GRAY);add(content,summary,-1,30);
-    note("Regras de categoria e país prevalecem sobre ajustes individuais.");
-    int pageSize=35;int last=Math.max(0,(filtered.size()-1)/pageSize);vPage=Math.min(vPage,last);
+    final ArrayList<Channel> filtered=new ArrayList<>(matches.values());selected.retainAll(matches.keySet());
+    final int pageSize=24,last=Math.max(0,(filtered.size()-1)/pageSize);vPage=Math.min(vPage,last);int from=vPage*pageSize,to=Math.min(filtered.size(),from+pageSize);
+    final List<Channel> pageItems=filtered.subList(from,to);
+    bulkSummary=text("",18,WHITE);bulkSummary.setTypeface(null,Typeface.BOLD);add(bulkBar,bulkSummary,-1,32);selectionSummary(filtered.size());
+    LinearLayout actions=row();add(bulkBar,actions,-1,-2);
+    weighted(actions,button("Marcar todos",()->{selected.addAll(matches.keySet());show();}));
+    weighted(actions,button("Marcar página",()->{for(Channel c:pageItems)selected.add(ChannelIdentity.key(c));show();}));
+    weighted(actions,button("Limpar",()->{selected.clear();show();}));
+    LinearLayout apply=row();add(bulkBar,apply,-1,-2);
+    weighted(apply,button("Ocultar seleção",()->bulkVisibility(all,true,new HashSet<>(selected))));
+    weighted(apply,button("Reexibir seleção",()->bulkVisibility(all,false,new HashSet<>(selected))));
+    weighted(apply,button(vMode.equals("Ocultos")?"Reexibir todos":"Ocultar todos",()->bulkVisibility(all,!vMode.equals("Ocultos"),new HashSet<>(matches.keySet()))));
+    note("OK marca ou desmarca o canal. A seleção permanece entre páginas; mudar um filtro limpa a seleção.");
+    if(vScope!=null||vOnlyFavorites){add(content,button(vOnlyFavorites?"Escopo: favoritos · Ver todos":"Escopo: grade anterior · Ver todos",()->{vScope=null;vOnlyFavorites=false;vActiveOnly=false;filterChanged();}),-1,44);}
+    LinearLayout filters=row();add(content,filters,-1,-2);
+    weighted(filters,button("Estado: "+vMode,()->choose("Visibilidade",Arrays.asList("Visíveis","Ocultos","Todos"),v->{tab="Visibilidade";vMode=v;filterChanged();})));
+    String sourceLabel="Todas as listas";for(Source src:sources)if(src.id.equals(vSource))sourceLabel=src.name;
+    weighted(filters,button(sourceLabel,()->{ArrayList<String> names=new ArrayList<>();names.add("Todas as listas");for(Source src:sources)names.add(src.name+(src.enabled?"":" (desativada)"));new AlertDialog.Builder(this).setTitle("Filtrar lista").setItems(names.toArray(new String[0]),(di,i)->{vSource=i==0?"":sources.get(i-1).id;vActiveOnly=false;filterChanged();}).show();}));
+    weighted(filters,button(vGroup.isEmpty()?"Categoria":vGroup,()->{ArrayList<String> values=new ArrayList<>(groups);values.add(0,"Todas");choose("Categoria",values,v->{vGroup=v.equals("Todas")?"":v;filterChanged();});}));
+    weighted(filters,button(vCountry.isEmpty()?"País":countryLabel(vCountry),()->{ArrayList<String> codes=new ArrayList<>(countries);ArrayList<String> names=new ArrayList<>();names.add("Todos");for(String code:codes)names.add(countryLabel(code));new AlertDialog.Builder(this).setTitle("País").setItems(names.toArray(new String[0]),(di,i)->{vCountry=i==0?"":codes.get(i-1);filterChanged();}).show();}));
+    LinearLayout search=row();add(content,search,-1,-2);
+    weighted(search,button("Buscar"+(vQuery.isEmpty()?"":" · "+vQuery),()->{EditText e=new EditText(this);e.setSingleLine(true);e.setText(vQuery);new AlertDialog.Builder(this).setTitle("Nome do canal").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Aplicar",(di,i)->{vQuery=e.getText().toString().trim();filterChanged();}).show();}));
+    weighted(search,button("Limpar filtros",()->{resetVisibility("Visíveis");tab="Visibilidade";show();}));
+    if(!vGroup.isEmpty()||(!vCountry.isEmpty()&&!vCountry.equals("?"))){LinearLayout rules=row();add(content,rules,-1,-2);if(!vGroup.isEmpty())weighted(rules,button(hiddenGroups.contains(vGroup)?"Reexibir categoria (regra)":"Ocultar categoria (regra)",()->rule(hiddenGroups,vGroup,"categoria")));if(!vCountry.isEmpty()&&!vCountry.equals("?"))weighted(rules,button(hiddenCountries.contains(vCountry)?"Reexibir país (regra)":"Ocultar país (regra)",()->rule(hiddenCountries,vCountry,"país")));}
+    if(!hiddenGroups.isEmpty()||!hiddenCountries.isEmpty())add(content,button("Regras de ocultação ativas",()->{ArrayList<String> keys=new ArrayList<>(hiddenGroups),names=new ArrayList<>();for(String k:keys)names.add("Categoria: "+k);ArrayList<String> cs=new ArrayList<>(hiddenCountries);for(String k:cs)names.add("País: "+countryLabel(k));new AlertDialog.Builder(this).setTitle("Remover regra").setItems(names.toArray(new String[0]),(di,i)->{if(i<keys.size())hiddenGroups.remove(keys.get(i));else hiddenCountries.remove(cs.get(i-keys.size()));save();show();}).show();}),-1,42);
     LinearLayout pager=row();add(content,pager,-1,-2);
-    add(pager,button("Anterior",()->{if(vPage>0){vPage--;show();}}),-2,42);
-    add(pager,text("Página "+(vPage+1)+" de "+(last+1),14,GRAY),-2,42);
-    add(pager,button("Próxima",()->{if(vPage<last){vPage++;show();}}),-2,42);
-    for(int i=vPage*pageSize;i<Math.min(filtered.size(),(vPage+1)*pageSize);i++){
-      Channel c=filtered.get(i);LinearLayout line=row();add(content,line,-1,-2);
-      CheckBox check=new CheckBox(this);check.setTextColor(WHITE);check.setChecked(selected.contains(ChannelIdentity.key(c)));check.setContentDescription("Selecionar "+c.name);check.setOnCheckedChangeListener((v,b)->{if(b)selected.add(ChannelIdentity.key(c));else selected.remove(ChannelIdentity.key(c));summary.setText(selected.size()+" selecionados • "+filtered.size()+" resultados");});line.addView(check,new LinearLayout.LayoutParams(d(46),d(50)));
-      TextView label=text(c.name+"  ·  "+(isHidden(c)?"Oculto":"Visível"),15,WHITE);label.setSingleLine(true);label.setEllipsize(android.text.TextUtils.TruncateAt.END);line.addView(label,new LinearLayout.LayoutParams(0,d(50),1));
-      add(line,button(isHidden(c)?"Reexibir":"Ocultar",()->{if(isHidden(c)&&Visibility.rule(c,hiddenGroups,hiddenCountries)){toast("Remova a regra de categoria ou país primeiro");return;}setHidden(c,!isHidden(c));save();show();}),110,44);
-    }
+    weighted(pager,button("‹ Anterior",()->{if(vPage>0){vPage--;show();}}));
+    weighted(pager,button("Página "+(vPage+1)+"/"+(last+1),()->{if(last==0)return;EditText e=new EditText(this);e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);e.setText(String.valueOf(vPage+1));new AlertDialog.Builder(this).setTitle("Ir para página (1–"+(last+1)+")").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Ir",(di,i)->{try{vPage=Math.max(0,Math.min(last,Integer.parseInt(e.getText().toString())-1));show();}catch(Exception ignored){}}).show();}));
+    weighted(pager,button("Próxima ›",()->{if(vPage<last){vPage++;show();}}));
+    for(Channel c:pageItems){String id=ChannelIdentity.key(c);TextView tile=text("",18,WHITE);tile.setPadding(d(16),d(8),d(12),d(8));tile.setMaxLines(2);tile.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.setFocusable(true);tile.setClickable(true);updateSelectionTile(tile,c,id);tile.setOnClickListener(v->{if(!selected.add(id))selected.remove(id);updateSelectionTile(tile,c,id);selectionSummary(filtered.size());});add(content,tile,-1,58);}
     if(filtered.isEmpty())note("Nenhum canal corresponde aos filtros.");
   }
-  void rule(Set<String> rules,String key,String type){boolean remove=rules.contains(key);new AlertDialog.Builder(this).setTitle((remove?"Reexibir ":"Ocultar ")+type+"?").setMessage("A regra se aplica também a novos canais de todas as listas.").setNegativeButton("Cancelar",null).setPositiveButton("Confirmar",(d,i)->{if(remove)rules.remove(key);else rules.add(key);save();show();}).show();}
-  void bulkVisibility(List<Channel> all,boolean hide){if(selected.isEmpty()){toast("Selecione canais primeiro");return;}new AlertDialog.Builder(this).setTitle((hide?"Ocultar ":"Reexibir ")+selected.size()+" canais?").setNegativeButton("Cancelar",null).setPositiveButton("Confirmar",(di,i)->{for(Channel c:all)if(selected.contains(ChannelIdentity.key(c)))setHidden(c,hide);selected.clear();save();show();}).show();}
+  void updateSelectionTile(TextView tile,Channel c,String id){boolean marked=selected.contains(id);tile.setText((marked?"✓   ":"□   ")+c.name+"   ·   "+(isHidden(c)?"Oculto":"Visível"));tile.setContentDescription(c.name+(marked?", selecionado":", não selecionado"));StateListDrawable state=new StateListDrawable();state.addState(new int[]{android.R.attr.state_focused},shape(marked?0xff51442d:0xff353744,8,WHITE));state.addState(new int[]{},shape(marked?0xff3b3324:PANEL,8,marked?0xfff2a33a:0));tile.setBackground(state);}
+  void rule(Set<String> rules,String key,String type){boolean remove=rules.contains(key);new AlertDialog.Builder(this).setTitle((remove?"Reexibir ":"Ocultar ")+type+"?").setMessage("A regra se aplica também a novos canais de todas as listas.").setNegativeButton("Cancelar",null).setPositiveButton("Confirmar",(d,i)->{if(remove)rules.remove(key);else rules.add(key);save();selected.clear();show();}).show();}
+  void bulkVisibility(List<Channel> all,boolean hide,Set<String> ids){
+    if(ids.isEmpty()){toast("Nenhum canal selecionado");return;}
+    HashSet<String> affected=new HashSet<>();for(Channel c:all)if(ids.contains(ChannelIdentity.key(c)))affected.add(ChannelIdentity.key(c));
+    if(affected.isEmpty())return;
+    new AlertDialog.Builder(this).setTitle((hide?"Ocultar ":"Reexibir ")+affected.size()+" canais?")
+      .setMessage(hide?"Todos os canais selecionados serão ocultados de uma vez, inclusive em fontes alternativas. As listas e favoritos serão preservados.":"Os ajustes individuais serão removidos. Canais cobertos por regras de país ou categoria continuarão ocultos até a remoção dessas regras.")
+      .setNegativeButton("Cancelar",null).setPositiveButton(hide?"Ocultar":"Reexibir",(di,i)->{
+        HashSet<String> before=new HashSet<>(hidden);
+        BulkVisibility.apply(hidden,all,affected,hide);
+        if(!save()){hidden.clear();hidden.addAll(before);return;}
+        HashSet<String> remaining=new HashSet<>();if(!hide)for(Channel c:all){String id=ChannelIdentity.key(c);if(affected.contains(id)&&isHidden(c))remaining.add(id);}
+        selected.clear();show();toast(hide?affected.size()+" canais ocultados":(affected.size()-remaining.size())+" canais reexibidos"+(remaining.isEmpty()?"":" · "+remaining.size()+" ainda ocultos por regras"));
+      }).show();
+  }
   interface Got{void value(String s);}
 
   void ask(String title,String value,Got got){EditText e=new EditText(this);e.setSingleLine(true);if(value.startsWith("https://…"))e.setHint(value);else e.setText(value);new AlertDialog.Builder(this).setTitle(title).setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",(di,i)->{String v=e.getText().toString().trim();if(!v.isEmpty())got.value(v);}).show();}
@@ -349,7 +363,7 @@ public class MainActivity extends Activity {
   @Override protected void onStop(){super.onStop();if(inPlayer&&playing!=null){suspendedChannel=playing;release();}}
   @Override protected void onStart(){super.onStart();if(suspendedChannel!=null){Channel c=suspendedChannel;suspendedChannel=null;if(!isHidden(c))play(c);else show();}}
   @Override protected void onDestroy(){suspendedChannel=null;release();handler.removeCallbacksAndMessages(null);io.shutdownNow();logos.shutdownNow();cache.evictAll();super.onDestroy();}
-  void save(){try{JSONObject root=new JSONObject();JSONArray list=new JSONArray();for(Source s:sources){JSONObject a=new JSONObject();a.put("id",s.id).put("name",s.name).put("url",s.url).put("epg",s.epg).put("enabled",s.enabled);JSONArray cs=new JSONArray();for(Channel c:s.channels)cs.put(new JSONObject().put("name",c.name).put("id",c.id).put("group",c.group).put("logo",c.logo).put("url",c.url).put("country",c.country));a.put("channels",cs);list.put(a);}root.put("sources",list).put("hidden",new JSONArray(hidden)).put("favorites",new JSONArray(favorites)).put("hiddenGroups",new JSONArray(hiddenGroups)).put("hiddenCountries",new JSONArray(hiddenCountries));android.util.AtomicFile f=new android.util.AtomicFile(new File(getFilesDir(),"library.json"));FileOutputStream out=f.startWrite();try{out.write(root.toString().getBytes(StandardCharsets.UTF_8));f.finishWrite(out);}catch(Exception ex){f.failWrite(out);throw ex;}}catch(Exception e){toast("Não foi possível salvar os dados");}}
+  boolean save(){try{JSONObject root=new JSONObject();JSONArray list=new JSONArray();for(Source s:sources){JSONObject a=new JSONObject();a.put("id",s.id).put("name",s.name).put("url",s.url).put("epg",s.epg).put("enabled",s.enabled);JSONArray cs=new JSONArray();for(Channel c:s.channels)cs.put(new JSONObject().put("name",c.name).put("id",c.id).put("group",c.group).put("logo",c.logo).put("url",c.url).put("country",c.country));a.put("channels",cs);list.put(a);}root.put("sources",list).put("hidden",new JSONArray(hidden)).put("favorites",new JSONArray(favorites)).put("hiddenGroups",new JSONArray(hiddenGroups)).put("hiddenCountries",new JSONArray(hiddenCountries));android.util.AtomicFile f=new android.util.AtomicFile(new File(getFilesDir(),"library.json"));FileOutputStream out=f.startWrite();try{out.write(root.toString().getBytes(StandardCharsets.UTF_8));f.finishWrite(out);}catch(Exception ex){f.failWrite(out);throw ex;}return true;}catch(Exception e){toast("Não foi possível salvar os dados");return false;}}
   void seedRequestedLists(){
     android.content.SharedPreferences prefs=getSharedPreferences("cajuz_defaults",MODE_PRIVATE);
     if(prefs.getBoolean("ramysSeeded",false))return;

@@ -12,4 +12,15 @@ public class LibraryTest {
     @Test public void qualityRecognizesFullHdBeforeHd(){assertEquals(3,ChannelIdentity.quality(channel("a","","Example FHD","")));assertEquals(2,ChannelIdentity.quality(channel("a","","Example HD","")));assertEquals(0,ChannelIdentity.quality(channel("a","","Example","")));}
     @Test public void phoneUrlValidation(){assertFalse(PhoneSetup.validUrl(null));assertFalse(PhoneSetup.validUrl("file:///etc/passwd"));assertFalse(PhoneSetup.validUrl("https://"));assertTrue(PhoneSetup.validUrl("https://example.org/list.m3u"));}
     @Test public void parseMinimalPlaylist(){MainActivity.Parsed p=MainActivity.parse("#EXTM3U\n#EXTINF:-1 tvg-id=\"Example.br\" group-title=\"News\",Example HD\nhttps://example.org/one.m3u8\n","a","");assertEquals(1,p.channels.size());assertEquals("BR",p.channels.get(0).country);}
+    @Test public void bulkHideAndRestoreKeepsUnselected(){
+        MainActivity.Channel a=channel("a","Example.br","Example","BR"),b=channel("b","example.br","Example HD","BR"),c=channel("a","Other.br","Other","BR");
+        HashSet<String> hidden=new HashSet<>(Arrays.asList(a.key(),b.stableKey(),ChannelIdentity.key(c)));
+        Set<String> ids=Collections.singleton(ChannelIdentity.key(a));
+        BulkVisibility.apply(hidden,Arrays.asList(a,b,c),ids,true);
+        assertTrue(Visibility.hidden(b,hidden,Collections.emptySet(),Collections.emptySet()));
+        BulkVisibility.apply(hidden,Arrays.asList(a,b,c),ids,false);
+        assertFalse(Visibility.hidden(a,hidden,Collections.emptySet(),Collections.emptySet()));
+        assertFalse(Visibility.hidden(b,hidden,Collections.emptySet(),Collections.emptySet()));
+        assertTrue(Visibility.hidden(c,hidden,Collections.emptySet(),Collections.emptySet()));
+    }
 }

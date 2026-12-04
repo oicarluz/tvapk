@@ -46,3 +46,6 @@ Backup manual local com Android Storage Access Framework: exportação compactad
 
 ## 1.1.0-rc1 — Home TV-first
 Home em Kotlin/Compose Foundation e TV Material, sem menu de abas. Faixa de relógio/busca/perfil, vídeo real à esquerda, favoritos e banners de apps, Continue assistindo, seletores independentes para Séries e Filmes. Player Media3 único durante Home/miniatura/tela cheia, áudio mudo fora de tela cheia. As telas administrativas antigas continuam acessíveis pelo perfil. Fontes de TV enviadas (Canais, CanaisBR01 a BR04) cadastradas desativadas; a IPTV-ORG padrão permanece. Filmes-Series.m3u8 é importada sob demanda em SQLite, classificada por categoria/episódio e separada das recomendações dos apps; atualizações inválidas preservam o cache. Fontes vazias ou fora dos limites não são consideradas funcionais. Backup não inclui o cache VOD (reimportável). Teste físico e assinatura permanente pendentes.
+
+## 1.1.0-rc2
+Ocultação em lote com acesso direto da grade, busca, categoria e favoritos da Home. Barra de ações fixa, seleção pela linha inteira com OK, seleção por página ou de todos os resultados, ocultação/reexibição direta com confirmação. Filtros limpam seleção para evitar ações fora do escopo. Reexibição elimina aliases em uma passagem; regras persistentes continuam valendo. Backup e preferências preservados.
