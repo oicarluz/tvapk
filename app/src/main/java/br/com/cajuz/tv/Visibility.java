@@ -11,6 +11,6 @@ final class Visibility {
   }
   static String group(MainActivity.Channel c){return c.group.trim().isEmpty()?"Outros canais":c.group.trim();}
   static boolean rule(MainActivity.Channel c,Set<String> groups,Set<String> countries){return groups.contains(group(c))||(!c.country.isEmpty()&&countries.contains(c.country));}
-  static boolean hidden(MainActivity.Channel c,Set<String> individual,Set<String> groups,Set<String> countries){return individual.contains(c.key())||individual.contains(c.stableKey())||rule(c,groups,countries);}
+  static boolean hidden(MainActivity.Channel c,Set<String> individual,Set<String> groups,Set<String> countries){return individual.contains(ChannelIdentity.key(c))||individual.contains(c.key())||individual.contains(c.stableKey())||rule(c,groups,countries);}
   static Set<String> readSet(JSONObject root,String key){Set<String> out=new HashSet<>();JSONArray a=root.optJSONArray(key);if(a!=null)for(int i=0;i<a.length();i++){String s=a.optString(i);if(!s.isEmpty())out.add(s);}return out;}
 }

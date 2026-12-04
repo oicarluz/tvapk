@@ -29,6 +29,7 @@ final class LivePreview extends LinearLayout {
     private ExoPlayer player;
     private MainActivity.Channel channel;
     private MainActivity.Programme current;
+    private List<MainActivity.Channel> candidates=new ArrayList<>(); private int candidateIndex;
     private boolean active, destroyed;
     private int generation;
     private final Runnable updateClock=new Runnable(){public void run(){if(!active||destroyed)return;updateProgramme();handler.postDelayed(this,30000);}};
@@ -55,23 +56,25 @@ final class LivePreview extends LinearLayout {
     void reload(){
         final int g=++generation;
         final String last=activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).getString("last_channel","");
+        final String savedIdentity=activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).getString("last_identity","");
         reader.execute(()->{
-            MainActivity.Channel found=null;MainActivity.Programme p=null;
+            MainActivity.Channel found=null;MainActivity.Programme p=null; ArrayList<MainActivity.Channel> eligible=new ArrayList<>(); String target=savedIdentity;
             try{
                 android.util.AtomicFile f=new android.util.AtomicFile(new File(activity.getFilesDir(),"library.json"));
                 JSONObject root=new JSONObject(new String(f.readFully(),StandardCharsets.UTF_8));
                 Set<String> hidden=Visibility.readSet(root,"hidden"), groups=Visibility.readSet(root,"hiddenGroups"), countries=Visibility.readSet(root,"hiddenCountries");
                 JSONArray sources=root.getJSONArray("sources");
-                if(!last.isEmpty()&&!hidden.contains(last)){
-                    for(int i=0;i<sources.length()&&found==null;i++){
-                        JSONObject src=sources.getJSONObject(i);if(!src.optBoolean("enabled",true))continue;
+                if(!last.isEmpty()||!savedIdentity.isEmpty()){
+                    for(int i=0;i<sources.length();i++){
+                        JSONObject src=sources.getJSONObject(i);boolean enabled=src.optBoolean("enabled",true);
                         JSONArray cs=src.optJSONArray("channels");if(cs==null)continue;
                         for(int j=0;j<cs.length();j++){
                             JSONObject c=cs.getJSONObject(j);MainActivity.Channel x=new MainActivity.Channel();x.source=src.getString("id");x.name=c.optString("name");x.id=c.optString("id");x.logo=c.optString("logo");x.url=c.optString("url");x.group=c.optString("group");x.country=Visibility.country(c.optString("country"),x.id);
-                            if(last.equals(x.key())&&MainActivity.http(x.url)&&!Visibility.hidden(x,hidden,groups,countries)){found=x;break;}
+                            if(target.isEmpty()&&last.equals(x.key()))target=ChannelIdentity.key(x);if(enabled&&MainActivity.http(x.url)&&!Visibility.hidden(x,hidden,groups,countries))eligible.add(x);
                         }
                     }
                 }
+                final String wanted=target;eligible.removeIf(x->!ChannelIdentity.key(x).equals(wanted));eligible=ChannelIdentity.order(activity,eligible);if(!eligible.isEmpty())found=eligible.get(0);
                 if(found!=null&&!found.id.isEmpty()){
                     File cache=new File(activity.getFilesDir(),"epg-"+found.source);
                     if(cache.isFile())try(InputStream in=new FileInputStream(cache)){
@@ -80,8 +83,8 @@ final class LivePreview extends LinearLayout {
                     }catch(Exception ignored){}
                 }
             }catch(Exception ignored){}
-            final MainActivity.Channel c=found;final MainActivity.Programme epg=p;
-            handler.post(()->{if(destroyed||!active||g!=generation)return;apply(c,epg);});
+            final MainActivity.Channel c=found;final MainActivity.Programme epg=p; final List<MainActivity.Channel> options=eligible;
+            handler.post(()->{if(destroyed||!active||g!=generation)return;candidates=options;candidateIndex=0;apply(c,epg);});
         });
     }
     void apply(MainActivity.Channel c,MainActivity.Programme p){
@@ -100,10 +103,11 @@ final class LivePreview extends LinearLayout {
         p.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
         p.setMediaItem(MediaItem.fromUri(c.url));
         p.addListener(new Player.Listener(){
-            public void onPlaybackStateChanged(int state){if(player!=p)return;if(state==Player.STATE_READY)status.setText("Ao vivo");else if(state==Player.STATE_BUFFERING)status.setText("Carregando…");else if(state==Player.STATE_ENDED)status.setText("Transmissão encerrada");}
-            public void onPlayerError(PlaybackException e){if(player!=p)return;status.setText("Canal indisponível");action.setText("Escolher canal  ›");channel=null;release();}
+            public void onPlaybackStateChanged(int state){if(player!=p)return;if(state==Player.STATE_READY){status.setText("Ao vivo");activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).edit().putString("last_channel",c.key()).putString("last_identity",ChannelIdentity.key(c)).apply();}else if(state==Player.STATE_BUFFERING)status.setText("Carregando…");else if(state==Player.STATE_ENDED)nextSource(p);}
+            public void onPlayerError(PlaybackException e){nextSource(p);}
         });
-        p.prepare();p.play();
+        p.prepare();p.play();handler.postDelayed(()->{if(active&&player==p&&p.getPlaybackState()!=Player.STATE_READY)nextSource(p);},22000);
     }
+    void nextSource(ExoPlayer failed){handler.post(()->{if(!active||player!=failed)return;if(candidateIndex+1<candidates.size()){channel=candidates.get(++candidateIndex);current=null;updateProgramme();start(channel);status.setText("Tentando outra fonte…");}else{status.setText("Canal indisponível");action.setText("Escolher canal  ›");channel=null;release();}});}
     void release(){if(player!=null){ExoPlayer p=player;player=null;screen.setPlayer(null);p.release();}}
 }

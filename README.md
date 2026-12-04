@@ -16,3 +16,6 @@ Player Media3 na Home (LivePreview). Recupera a última transmissão que chegou 
 
 ## 0.5.0
 Configurações > Visibilidade dos canais: filtros por lista, estado, categoria, país e nome; seleção de resultados e ocultação/reexibição em massa; regras persistentes para categoria e país, inclusive novos canais. País identificado apenas por código ISO explícito ou sufixo de tvg-id compatível. Regras prevalecem sobre ajustes individuais. A Home usa as mesmas regras. Importação M3U incremental, limite de 30 mil entradas por fonte e 110 Mi caracteres; listas maiores são recusadas sem substituir o cache anterior. O armazenamento continua JSON. Deduplicação entre fontes na próxima etapa.
+
+## 0.6.0
+Identidade compartilhada para canais com tvg-id e país reconhecível; sem identificador confiável não se agrupam nomes de diferentes provedores. Preferência por fonte e qualidade declarada no nome (não resolução medida), deduplicação nas grades, favoritos e ocultação compartilhados e migração das preferências existentes. Fallback entre URLs distintas de listas ativas na Home e tela cheia; timeout de conexão inicial de 22 segundos por tentativa. Não contorna autenticação ou restrições de transmissão. Testes físicos ainda pendentes.
