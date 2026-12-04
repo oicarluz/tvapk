@@ -134,11 +134,12 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             settingRow("Controle remoto, entradas e launcher original","Configurações avançadas",this::settings);
             settingRow("Configurações do Android","",()->{try{activity.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));}catch(Exception e){toast("Configurações indisponíveis");}});break;
           case "Configurar pelo celular":settingRow("Iniciar sessão local","QR Code · 10 minutos",()->{if(phoneSetup!=null)phoneSetup.close();phoneSetup=new PhoneSetup(activity);phoneSetup.show();});hint("Celular e TV na mesma rede privada. Cada pedido exige aprovação na TV.");break;
-          case "Sobre o Cajuz TV":hint("Cajuz TV 0.11.0 · versão de homologação\nBase Free My TV · MIT\nPlayer Media3 / ExoPlayer");
+          case "Sobre o Cajuz TV":hint("Cajuz TV 1.0.0-RC1 · versão de homologação\nBase Free My TV · MIT\nPlayer Media3 / ExoPlayer");
             settingRow("Restaurar preferências visuais e de reprodução","Não altera listas e favoritos",()->new AlertDialog.Builder(activity).setTitle("Restaurar preferências do Cajuz?").setNegativeButton("Cancelar",null).setPositiveButton("Restaurar",(d,i)->{CajuzPrefs.prefs(activity).edit().clear().apply();rebuildMenu();applyMenuMode();render(true);}).show());break;
         }
     }
-    private final Runnable refreshHome=()->{if(!active||dead||!tvSection())return;View focused=findFocus();if(focused!=null&&!isInMenu(focused)){Object tag=focused.getTag();if(tag instanceof String){String key=(String)tag;int y=scroll.getScrollY();render(false);View replacement=page.findViewWithTag(key);if(replacement!=null)replacement.requestFocus();scroll.post(()->scroll.scrollTo(0,y));return;}if(focused==live||isDescendant(focused,live))return;}render(false);};
+    private final Runnable refreshHome=this::refreshHomeNow;
+    private void refreshHomeNow(){if(!active||dead||!tvSection())return;View focused=findFocus();if(focused!=null&&!isInMenu(focused)){Object tag=focused.getTag();if(tag instanceof String){String key=(String)tag;int y=scroll.getScrollY();render(false);View replacement=page.findViewWithTag(key);if(replacement!=null)replacement.requestFocus();scroll.post(()->scroll.scrollTo(0,y));return;}if(focused==live||isDescendant(focused,live))return;}render(false);}
     boolean isDescendant(View v,View ancestor){for(ViewParent p=v.getParent();p!=null;p=p.getParent())if(p==ancestor)return true;return false;}
     void scheduleRefresh(){handler.removeCallbacks(refreshHome);handler.postDelayed(refreshHome,180);}
     void loadChannels(){

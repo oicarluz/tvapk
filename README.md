@@ -37,3 +37,6 @@ Configurações > Configurar pelo celular. Servidor HTTP temporário vinculado a
 
 ## 0.12.0 — auditoria
 Grades paginadas (6 categorias por página, 12 cards por fileira, 24 por página de categoria), fila de logos limitada, cache de imagens por bytes, descarte de callbacks após fechamento, preservação de foco em atualizações da Home e liberação de player em segundo plano. Ordenação de fontes antes da deduplicação por URL, validação de URL nula e expiração da sessão móvel corrigidas. Testes unitários de identidade, ocultação, qualidade, importação mínima e URL adicionados ao CI. Ainda há persistência JSON e parsing de guias em memória; não é uma migração SQLite. Testes em TV física, assinatura permanente e coleta externa EPG continuam pendentes.
+
+## 1.0.0-rc1 — candidata à homologação
+Correção de compilação da 0.12.0: o callback de atualização da Home usa referência de método, evitando leitura de campos finais antes do construtor. O CI exige testes de regressão e verificação criptográfica do APK. A compilação automática continua debug; compilação assinada permanente é manual e falha se as credenciais ou a impressão digital esperada não estiverem disponíveis. Consulte DISTRIBUICAO.md e HOMOLOGACAO.md. Não é uma versão estável homologada.
