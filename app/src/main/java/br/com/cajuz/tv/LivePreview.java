@@ -49,14 +49,18 @@ final class LivePreview extends LinearLayout {
     int d(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
     GradientDrawable shape(int c,int r){GradientDrawable g=new GradientDrawable();g.setColor(c);g.setCornerRadius(d(r));return g;}
     TextView label(String s,int size,int color){TextView t=new TextView(activity);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,d(4),0,d(4));return t;}
-    void open(){Intent i=new Intent(activity,MainActivity.class).putExtra("cajuz_tab","Ao vivo");if(channel!=null)i.putExtra("cajuz_channel",channel.key());pause();activity.startActivity(i);}
+    void open(){openChannel(channel);}
+    void openChannel(MainActivity.Channel c){Intent i=new Intent(activity,MainActivity.class).putExtra("cajuz_tab","Ao vivo");if(c!=null)i.putExtra("cajuz_channel",ChannelIdentity.key(c));pause();activity.startActivity(i);}
+    void tune(MainActivity.Channel c){if(destroyed)return;active=true;reload(ChannelIdentity.key(c));}
+    static MainActivity.Channel decode(JSONObject src,JSONObject c)throws JSONException{MainActivity.Channel x=new MainActivity.Channel();x.source=src.getString("id");x.name=c.optString("name");x.id=c.optString("id");x.logo=c.optString("logo");x.url=c.optString("url");x.group=c.optString("group");x.country=Visibility.country(c.optString("country"),x.id);return x;}
     void resume(){if(destroyed)return;active=true;reload();handler.removeCallbacks(updateClock);handler.post(updateClock);}
     void pause(){active=false;generation++;handler.removeCallbacks(updateClock);release();}
     void destroy(){destroyed=true;pause();reader.shutdownNow();}
-    void reload(){
+    void reload(){reload(null);}
+    void reload(String requested){
         final int g=++generation;
         final String last=activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).getString("last_channel","");
-        final String savedIdentity=activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).getString("last_identity","");
+        final String savedIdentity=requested!=null?requested:activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).getString("last_identity","");
         reader.execute(()->{
             MainActivity.Channel found=null;MainActivity.Programme p=null; ArrayList<MainActivity.Channel> eligible=new ArrayList<>(); String target=savedIdentity;
             try{
@@ -69,7 +73,7 @@ final class LivePreview extends LinearLayout {
                         JSONObject src=sources.getJSONObject(i);boolean enabled=src.optBoolean("enabled",true);
                         JSONArray cs=src.optJSONArray("channels");if(cs==null)continue;
                         for(int j=0;j<cs.length();j++){
-                            JSONObject c=cs.getJSONObject(j);MainActivity.Channel x=new MainActivity.Channel();x.source=src.getString("id");x.name=c.optString("name");x.id=c.optString("id");x.logo=c.optString("logo");x.url=c.optString("url");x.group=c.optString("group");x.country=Visibility.country(c.optString("country"),x.id);
+                            MainActivity.Channel x=decode(src,cs.getJSONObject(j));
                             if(target.isEmpty()&&last.equals(x.key()))target=ChannelIdentity.key(x);if(enabled&&MainActivity.http(x.url)&&!Visibility.hidden(x,hidden,groups,countries))eligible.add(x);
                         }
                     }

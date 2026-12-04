@@ -19,3 +19,6 @@ Configurações > Visibilidade dos canais: filtros por lista, estado, categoria,
 
 ## 0.6.0
 Identidade compartilhada para canais com tvg-id e país reconhecível; sem identificador confiável não se agrupam nomes de diferentes provedores. Preferência por fonte e qualidade declarada no nome (não resolução medida), deduplicação nas grades, favoritos e ocultação compartilhados e migração das preferências existentes. Fallback entre URLs distintas de listas ativas na Home e tela cheia; timeout de conexão inicial de 22 segundos por tentativa. Não contorna autenticação ou restrições de transmissão. Testes físicos ainda pendentes.
+
+## 0.7.0
+Home com menu lateral recolhível conforme foco, canais favoritos diretamente acessíveis, TV ao vivo e Favoritos com player embutido e seleção por controle remoto. Canais lidos em segundo plano, deduplicados e filtrados por visibilidade/lista ativa; logos com fila limitada. A grade completa, busca e ajustes continuam no módulo IPTV. A troca entre Home/Favoritos/TV ao vivo conserva a instância do player, mas o fullscreen ainda utiliza outra atividade. Ícones de apps recolhidos usam iniciais provisoriamente. Testes em TV e assinatura permanente pendentes.
