@@ -31,3 +31,6 @@ Catálogo cinematográfico: capas e serviços reais via Recs, filtros por servi�
 
 ## 0.10.0
 Configurações organizadas por área no launcher. Preferências persistentes: inicialização com prévia, tela cheia no primeiro resume ou sem autoplay; visibilidade de fileiras da Home, menu automático/expandido/compacto, cor de destaque do launcher, som da prévia, fallback, proporção do vídeo e intervalo EPG. Configurações avançadas de streaming, controle e sistema reaproveitam as telas originais acessíveis por atalhos categorizados. Não há reimplementação integral das telas upstream nem backup, PIN parental ou assinatura permanente nesta versão. Teste em TV pendente.
+
+## 0.11.0
+Configurações > Configurar pelo celular. Servidor HTTP temporário vinculado a IPv4 privado de Wi-Fi/Ethernet, porta dinâmica, token aleatório de 192 bits no QR, sessão de 10 minutos, encerramento ao sair da tela/pausar atividade, confirmação individual na TV. Interface móvel para adicionar URL M3U, ativar/desativar fontes existentes, configurar EPG compartilhado e escolher inicialização. Não expõe URLs antigas, não aceita exclusão remota. HTTP sem TLS: usar apenas rede privada confiável e evitar credenciais em URLs. Não há acesso externo, sincronização em nuvem ou controle remoto de reprodução. Testes físicos e validação de rede pendentes.

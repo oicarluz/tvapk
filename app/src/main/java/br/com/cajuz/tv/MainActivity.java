@@ -47,7 +47,15 @@ public class MainActivity extends Activity {
   static class Programme {String title,desc; long start,end;}
   static class Parsed {ArrayList<Channel> channels=new ArrayList<>();String epg="";}
   int d(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
-  @Override public void onCreate(Bundle b){super.onCreate(b); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); load(); seedDefaults(); migrateIdentity(); String requested=getIntent().getStringExtra("cajuz_tab");if(requested!=null)tab=requested;show(); String requestedChannel=getIntent().getStringExtra("cajuz_channel");if(requestedChannel!=null){outer:for(Source source:sources)if(source.enabled)for(Channel c:source.channels)if((requestedChannel.equals(c.key())||requestedChannel.equals(ChannelIdentity.key(c)))&&!isHidden(c)){play(c);break outer;}} refreshAllEpg(false); for(Source source:sources){if(source.enabled && source.channels.isEmpty() && http(source.url)){importList(source.url,null,source);break;}}}
+  @Override public void onCreate(Bundle b){super.onCreate(b); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); load(); seedDefaults(); migrateIdentity(); String requested=getIntent().getStringExtra("cajuz_tab");if(requested!=null)tab=requested;show(); String requestedChannel=getIntent().getStringExtra("cajuz_channel");if(requestedChannel!=null){outer:for(Source source:sources)if(source.enabled)for(Channel c:source.channels)if((requestedChannel.equals(c.key())||requestedChannel.equals(ChannelIdentity.key(c)))&&!isHidden(c)){play(c);break outer;}} if(handlePhoneRequest())return; refreshAllEpg(false); for(Source source:sources){if(source.enabled && source.channels.isEmpty() && http(source.url)){importList(source.url,null,source);break;}}}
+  boolean handlePhoneRequest(){
+    Intent i=getIntent();String action=i.getStringExtra("phone_action");if(action==null)return false;i.removeExtra("phone_action");
+    String value=i.getStringExtra("phone_value"),id=i.getStringExtra("phone_id"),mode=i.getStringExtra("phone_mode");
+    if("add".equals(action)&&PhoneSetup.validUrl(value)){importList(value,null,null);return true;}
+    if("epg".equals(action)&&PhoneSetup.validUrl(value)){EpgStore.setUrl(this,EpgStore.SHARED,value);loadGuide(EpgStore.SHARED,value,null,true);toast("Fonte EPG salva");return true;}
+    if("toggle".equals(action)){for(Source src:sources)if(src.id.equals(id)){src.enabled="on".equals(mode);save();show();if(src.enabled&&src.channels.isEmpty()&&http(src.url))importList(src.url,null,src);else if(src.enabled)refreshEpg(src,false);toast(src.enabled?"Lista ativada":"Lista desativada");return true;}}
+    toast("Solicitação inválida");return true;
+  }
   TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextColor(color);t.setTextSize(size);t.setGravity(Gravity.CENTER_VERTICAL);return t;}
   LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
   LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}

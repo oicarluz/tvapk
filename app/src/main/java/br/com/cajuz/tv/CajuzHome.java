@@ -18,7 +18,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     private final ScrollView scroll, sideScroll;
     private String section="Início";
     private boolean active,dead,expanded=true,firstResume=true;
-    private String settingsPage="";
+    private String settingsPage=""; private PhoneSetup phoneSetup;
     private final java.util.concurrent.ExecutorService channelReader=java.util.concurrent.Executors.newSingleThreadExecutor();
     private List<MainActivity.Channel> channels=new ArrayList<>(), favChannels=new ArrayList<>();
     private int channelGeneration;
@@ -107,7 +107,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     void renderSettings(){
         heading(settingsPage.isEmpty()?"Configurações":settingsPage);
         if(settingsPage.isEmpty()){
-            for(String group:new String[]{"Tela inicial","Aparência","Listas IPTV","Visibilidade dos canais","Reprodução","Guia de programação","Filmes e séries","Aplicativos","Controle remoto e sistema","Sobre o Cajuz TV"})settingGroup(group);
+            for(String group:new String[]{"Tela inicial","Aparência","Listas IPTV","Visibilidade dos canais","Reprodução","Guia de programação","Filmes e séries","Aplicativos","Controle remoto e sistema","Configurar pelo celular","Sobre o Cajuz TV"})settingGroup(group);
             return;
         }
         add(page,button("‹  Todas as configurações",()->{settingsPage="";render(true);},false),-1,40,10);
@@ -133,7 +133,8 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
           case "Controle remoto e sistema":
             settingRow("Controle remoto, entradas e launcher original","Configurações avançadas",this::settings);
             settingRow("Configurações do Android","",()->{try{activity.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));}catch(Exception e){toast("Configurações indisponíveis");}});break;
-          case "Sobre o Cajuz TV":hint("Cajuz TV 0.10.0 · versão de homologação\nBase Free My TV · MIT\nPlayer Media3 / ExoPlayer");
+          case "Configurar pelo celular":settingRow("Iniciar sessão local","QR Code · 10 minutos",()->{if(phoneSetup!=null)phoneSetup.close();phoneSetup=new PhoneSetup(activity);phoneSetup.show();});hint("Celular e TV na mesma rede privada. Cada pedido exige aprovação na TV.");break;
+          case "Sobre o Cajuz TV":hint("Cajuz TV 0.11.0 · versão de homologação\nBase Free My TV · MIT\nPlayer Media3 / ExoPlayer");
             settingRow("Restaurar preferências visuais e de reprodução","Não altera listas e favoritos",()->new AlertDialog.Builder(activity).setTitle("Restaurar preferências do Cajuz?").setNegativeButton("Cancelar",null).setPositiveButton("Restaurar",(d,i)->{CajuzPrefs.prefs(activity).edit().clear().apply();rebuildMenu();applyMenuMode();render(true);}).show());break;
         }
     }
@@ -283,7 +284,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     void reset(boolean animated){select("Início");}
     boolean onKey(KeyEvent e){if(e.getAction()==KeyEvent.ACTION_DOWN)live.cancelAutoFull();if(e.getKeyCode()==KeyEvent.KEYCODE_BACK&&!section.equals("Início")){if(e.getAction()==KeyEvent.ACTION_UP){if(section.equals("Configurações")&&!settingsPage.isEmpty()){settingsPage="";render(true);}else select("Início");}return true;}return false;}
     void resume(){active=true;rebuildMenu();applyMenuMode();loadChannels();loadWatching();if(tvSection()){String mode=CajuzPrefs.startup(activity);live.resume(!section.equals("Início")||!mode.equals("idle"),firstResume&&section.equals("Início")&&mode.equals("fullscreen"));}firstResume=false;recs.refreshIfStale();handler.removeCallbacks(tick);handler.postDelayed(tick,60000);}
-    void pause(){active=false;channelGeneration++;watchGeneration++;live.pause();handler.removeCallbacks(tick);}
+    void pause(){if(phoneSetup!=null){phoneSetup.close();phoneSetup=null;}active=false;channelGeneration++;watchGeneration++;live.pause();handler.removeCallbacks(tick);}
     void destroy(){dead=true;pause();live.destroy();channelReader.shutdownNow();logoReader.shutdownNow();watchReader.shutdownNow();watchArt.close();if(getViewTreeObserver().isAlive())getViewTreeObserver().removeOnGlobalFocusChangeListener(focusWatcher);recs.removeListener(this);}
     public void onRecs(){if(dead||!active)return;handler.post(()->{if(dead||!active)return;if(section.equals("Início")||section.equals("Filmes")||section.equals("Séries")){refreshArtwork();View focused=findFocus();if(!catalogStamp().equals(renderedCatalog)&&(focused==null||isInMenu(focused)||recImages.isEmpty()))render(false);}});}
 }
