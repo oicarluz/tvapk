@@ -22,7 +22,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     private final java.util.concurrent.ExecutorService channelReader=java.util.concurrent.Executors.newSingleThreadExecutor();
     private List<MainActivity.Channel> channels=new ArrayList<>(), favChannels=new ArrayList<>();
     private int channelGeneration;
-    private final android.util.LruCache<String,Bitmap> logos=new android.util.LruCache<>(48);
+    private final android.util.LruCache<String,Bitmap> logos=new android.util.LruCache<String,Bitmap>(6*1024*1024){@Override protected int sizeOf(String key,Bitmap value){return value.getByteCount();}};
     private final ViewTreeObserver.OnGlobalFocusChangeListener focusWatcher=(old,next)->{if(next!=null&&CajuzPrefs.menu(getContext()).equals("auto")){boolean inside=isInMenu(next);if(inside!=expanded)expandMenu(inside);}};
     private Recs.Pick hero;
     private String provider="", catalogQuery="";
@@ -90,7 +90,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             if(hero==null&&!picks.isEmpty())hero=picks.get(0);
             if(!movies&&!shows){add(page,live,-1,216,14);if(CajuzPrefs.yes(activity,"homeFavorites",true))channelRail("Seus favoritos",favChannels,24);if(CajuzPrefs.yes(activity,"homeWatching",true))watchRail();}else if(hero!=null)hero(hero);else if(!provider.isEmpty()||!catalogQuery.isEmpty())hint("Nenhum título das recomendações corresponde aos filtros.");else emptyHero();
             if(!movies&&!shows&&films.isEmpty()&&series.isEmpty()){add(page,button("Configurar recomendações",this::settings,false),240,42,10);}
-            if((movies||shows)&&picks.isEmpty()&&Recs.hasKey(activity)&&!recs.error().isEmpty())hint("Catálogo: "+recs.error());
+            if((movies||shows)&&picks.isEmpty()&&Recs.hasKey(activity)&&recs.error()!=null&&!recs.error().isEmpty())hint("Catálogo: "+recs.error());
             if(!shows&&(movies||CajuzPrefs.yes(activity,"homeMovies",true)))rail("Filmes em destaque",films);
             if(!movies&&(shows||CajuzPrefs.yes(activity,"homeSeries",true)))rail("Séries em destaque",series);
         }
@@ -138,6 +138,9 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             settingRow("Restaurar preferências visuais e de reprodução","Não altera listas e favoritos",()->new AlertDialog.Builder(activity).setTitle("Restaurar preferências do Cajuz?").setNegativeButton("Cancelar",null).setPositiveButton("Restaurar",(d,i)->{CajuzPrefs.prefs(activity).edit().clear().apply();rebuildMenu();applyMenuMode();render(true);}).show());break;
         }
     }
+    private final Runnable refreshHome=()->{if(!active||dead||!tvSection())return;View focused=findFocus();if(focused!=null&&!isInMenu(focused)){Object tag=focused.getTag();if(tag instanceof String){String key=(String)tag;int y=scroll.getScrollY();render(false);View replacement=page.findViewWithTag(key);if(replacement!=null)replacement.requestFocus();scroll.post(()->scroll.scrollTo(0,y));return;}if(focused==live||isDescendant(focused,live))return;}render(false);};
+    boolean isDescendant(View v,View ancestor){for(ViewParent p=v.getParent();p!=null;p=p.getParent())if(p==ancestor)return true;return false;}
+    void scheduleRefresh(){handler.removeCallbacks(refreshHome);handler.postDelayed(refreshHome,180);}
     void loadChannels(){
         final int gen=++channelGeneration;
         channelReader.execute(()->{
@@ -158,7 +161,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
                 }
             }catch(Exception ignored){}
             final List<MainActivity.Channel> result=ChannelIdentity.collapse(activity,list),favorites=ChannelIdentity.collapse(activity,fav);
-            handler.post(()->{if(dead||!active||gen!=channelGeneration)return;channels=result;favChannels=favorites;if(tvSection())render(false);});
+            handler.post(()->{if(dead||!active||gen!=channelGeneration)return;channels=result;favChannels=favorites;if(tvSection())scheduleRefresh();});
         });
     }
     void channelRail(String title,List<MainActivity.Channel> items,int limit){
@@ -168,7 +171,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             MainActivity.Channel c=items.get(i);LinearLayout tile=column();tile.setPadding(dp(8),dp(7),dp(8),dp(5));focus(tile,false);
             FrameLayout art=new FrameLayout(activity);TextView initial=txt(c.name.isEmpty()?"TV":c.name.substring(0,Math.min(2,c.name.length())).toUpperCase(Locale.ROOT),24,gray);initial.setGravity(Gravity.CENTER);art.addView(initial,new FrameLayout.LayoutParams(-1,-1));ImageView iv=new ImageView(activity);iv.setScaleType(ImageView.ScaleType.FIT_CENTER);art.addView(iv,new FrameLayout.LayoutParams(-1,-1));tile.addView(art,new LayoutParams(-1,dp(52)));logo(c.logo,iv);
             TextView name=txt(c.name,13,white);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setGravity(Gravity.CENTER);tile.addView(name,new LayoutParams(-1,dp(28)));
-            tile.setOnClickListener(v->live.tune(c));tile.setOnLongClickListener(v->{new AlertDialog.Builder(activity).setTitle(c.name).setItems(new String[]{"Assistir em tela cheia","Gerenciar canal"},(d,j)->{if(j==0){live.tune(c);live.openChannel(c);}else iptv("Visibilidade");}).show();return true;});
+            tile.setTag("tv:"+ChannelIdentity.key(c));tile.setOnClickListener(v->live.tune(c));tile.setOnLongClickListener(v->{new AlertDialog.Builder(activity).setTitle(c.name).setItems(new String[]{"Assistir em tela cheia","Gerenciar canal"},(d,j)->{if(j==0){live.tune(c);live.openChannel(c);}else iptv("Visibilidade");}).show();return true;});
             add(r,tile,126,98,3);
         }
         if(items.size()>limit)add(r,button("Ver todos",()->iptv(section.equals("Favoritos")?"Favoritos":"Ao vivo"),false),120,98,3);
@@ -176,7 +179,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     void logo(String url,ImageView view){
         if(!MainActivity.http(url)||dead)return;Bitmap b=logos.get(url);if(b!=null){view.setImageBitmap(b);return;}
         // Logo fetches use a bounded separate worker, never the channel library reader.
-        logoReader.execute(()->{try{java.net.URLConnection conn=new java.net.URL(url).openConnection();conn.setConnectTimeout(3500);conn.setReadTimeout(5000);try(java.io.InputStream in=conn.getInputStream()){byte[] raw=MainActivity.readBytes(in,512*1024);BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(raw,0,raw.length,opts);opts.inSampleSize=Math.max(1,Math.max(opts.outWidth,opts.outHeight)/200);opts.inJustDecodeBounds=false;Bitmap img=BitmapFactory.decodeByteArray(raw,0,raw.length,opts);if(img!=null){logos.put(url,img);handler.post(()->{if(!dead)view.setImageBitmap(img);});}}}catch(Exception ignored){}});
+        logoReader.execute(()->{try{java.net.URLConnection conn=new java.net.URL(url).openConnection();conn.setConnectTimeout(3500);conn.setReadTimeout(5000);try(java.io.InputStream in=conn.getInputStream()){byte[] raw=MainActivity.readBytes(in,512*1024);BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(raw,0,raw.length,opts);opts.inSampleSize=Math.max(1,Math.max(opts.outWidth,opts.outHeight)/200);opts.inJustDecodeBounds=false;Bitmap img=BitmapFactory.decodeByteArray(raw,0,raw.length,opts);if(img!=null){logos.put(url,img);handler.post(()->{if(!dead&&view.isAttachedToWindow())view.setImageBitmap(img);});}}}catch(Exception ignored){}});
     }
     private final java.util.concurrent.ExecutorService logoReader=new java.util.concurrent.ThreadPoolExecutor(2,2,0,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.ArrayBlockingQueue<>(64),new java.util.concurrent.ThreadPoolExecutor.DiscardPolicy());
     void emptyHero(){
@@ -200,7 +203,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
         if(picks.isEmpty())return;heading(label);HorizontalScrollView h=new HorizontalScrollView(activity);h.setHorizontalScrollBarEnabled(false);LinearLayout r=horizontal();h.addView(r);add(page,h,-1,-2,12);
         for(Recs.Pick p:picks){LinearLayout tile=column();tile.setPadding(dp(5),dp(5),dp(5),dp(5));focus(tile,false);
             ImageView v=new ImageView(activity);v.setScaleType(ImageView.ScaleType.CENTER_CROP);Backdrop b=recs.backdrop(p);if(b!=null)v.setImageBitmap(b.wide!=null?b.wide:b.image);recImages.put(v,p);v.setBackgroundColor(0xff282a31);tile.addView(v,new LayoutParams(-1,dp(85)));
-            TextView title=txt(p.title,14,white);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(title,new LayoutParams(-1,dp(29)));String service=Recs.serviceName(p);if(!service.isEmpty()){TextView serviceName=txt(service,11,gray);serviceName.setSingleLine(true);tile.addView(serviceName,new LayoutParams(-1,dp(20)));}tile.setOnClickListener(w->pickDetails(p));tile.setOnLongClickListener(w->{openPick(p);return true;});add(r,tile,186,151,2);
+            TextView title=txt(p.title,14,white);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(title,new LayoutParams(-1,dp(29)));String service=Recs.serviceName(p);if(!service.isEmpty()){TextView serviceName=txt(service,11,gray);serviceName.setSingleLine(true);tile.addView(serviceName,new LayoutParams(-1,dp(20)));}tile.setTag("pick:"+Recs.key(p));tile.setOnClickListener(w->pickDetails(p));tile.setOnLongClickListener(w->{openPick(p);return true;});add(r,tile,186,151,2);
         }
     }
     void apps(){
@@ -252,7 +255,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     void loadWatching(){
         final int token=++watchGeneration;watchReader.execute(()->{
             List<WatchNext.Item> result;try{result=WatchNext.load(activity);}catch(Exception e){result=Collections.emptyList();}
-            final List<WatchNext.Item> ready=result;handler.post(()->{if(dead||!active||token!=watchGeneration)return;watching=ready;if(section.equals("Início"))render(false);});
+            final List<WatchNext.Item> ready=result;handler.post(()->{if(dead||!active||token!=watchGeneration)return;watching=ready;if(section.equals("Início"))scheduleRefresh();});
         });
     }
     void watchRail(){
@@ -264,7 +267,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             ImageView art=new ImageView(activity);art.setScaleType(ImageView.ScaleType.CENTER_CROP);art.setBackgroundColor(panel);Bitmap b=watchArt.get(it.pictureUri,it.pictureKey,it.bannerKey,it.pkg);if(b!=null)art.setImageBitmap(b);watchImages.put(art,it);tile.addView(art,new LayoutParams(-1,dp(94)));
             if(it.duration>0&&it.position>=0){ProgressBar bar=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(100);bar.setProgress((int)Math.min(100,100.0*it.position/it.duration));bar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));tile.addView(bar,new LayoutParams(-1,dp(4)));}
             TextView title=txt(it.title,13,white);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(title,new LayoutParams(-1,dp(25)));
-            tile.setOnClickListener(v->openWatching(it));tile.setOnLongClickListener(v->{new AlertDialog.Builder(activity).setTitle(it.title).setItems(new String[]{"Continuar assistindo","Ocultar da fileira"},(d,k)->{if(k==0)openWatching(it);else{Set<String> hidden=Prefs.watchHidden();hidden.add(WatchNext.hideKey(it));Prefs.setWatchHidden(hidden);watching=new ArrayList<>(watching);watching.remove(it);render(false);}}).show();return true;});add(r,tile,186,140,2);
+            tile.setTag("watch:"+WatchNext.hideKey(it));tile.setOnClickListener(v->openWatching(it));tile.setOnLongClickListener(v->{new AlertDialog.Builder(activity).setTitle(it.title).setItems(new String[]{"Continuar assistindo","Ocultar da fileira"},(d,k)->{if(k==0)openWatching(it);else{Set<String> hidden=Prefs.watchHidden();hidden.add(WatchNext.hideKey(it));Prefs.setWatchHidden(hidden);watching=new ArrayList<>(watching);watching.remove(it);render(false);}}).show();return true;});add(r,tile,186,140,2);
         }
     }
     void openWatching(WatchNext.Item it){
@@ -284,7 +287,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     void reset(boolean animated){select("Início");}
     boolean onKey(KeyEvent e){if(e.getAction()==KeyEvent.ACTION_DOWN)live.cancelAutoFull();if(e.getKeyCode()==KeyEvent.KEYCODE_BACK&&!section.equals("Início")){if(e.getAction()==KeyEvent.ACTION_UP){if(section.equals("Configurações")&&!settingsPage.isEmpty()){settingsPage="";render(true);}else select("Início");}return true;}return false;}
     void resume(){active=true;rebuildMenu();applyMenuMode();loadChannels();loadWatching();if(tvSection()){String mode=CajuzPrefs.startup(activity);live.resume(!section.equals("Início")||!mode.equals("idle"),firstResume&&section.equals("Início")&&mode.equals("fullscreen"));}firstResume=false;recs.refreshIfStale();handler.removeCallbacks(tick);handler.postDelayed(tick,60000);}
-    void pause(){if(phoneSetup!=null){phoneSetup.close();phoneSetup=null;}active=false;channelGeneration++;watchGeneration++;live.pause();handler.removeCallbacks(tick);}
-    void destroy(){dead=true;pause();live.destroy();channelReader.shutdownNow();logoReader.shutdownNow();watchReader.shutdownNow();watchArt.close();if(getViewTreeObserver().isAlive())getViewTreeObserver().removeOnGlobalFocusChangeListener(focusWatcher);recs.removeListener(this);}
+    void pause(){if(phoneSetup!=null){phoneSetup.close();phoneSetup=null;}active=false;channelGeneration++;watchGeneration++;live.pause();handler.removeCallbacks(tick);handler.removeCallbacks(refreshHome);}
+    void destroy(){dead=true;pause();live.destroy();channelReader.shutdownNow();logoReader.shutdownNow();watchReader.shutdownNow();watchArt.close();logos.evictAll();handler.removeCallbacksAndMessages(null);if(getViewTreeObserver().isAlive())getViewTreeObserver().removeOnGlobalFocusChangeListener(focusWatcher);recs.removeListener(this);}
     public void onRecs(){if(dead||!active)return;handler.post(()->{if(dead||!active)return;if(section.equals("Início")||section.equals("Filmes")||section.equals("Séries")){refreshArtwork();View focused=findFocus();if(!catalogStamp().equals(renderedCatalog)&&(focused==null||isInMenu(focused)||recImages.isEmpty()))render(false);}});}
 }

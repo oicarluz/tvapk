@@ -31,8 +31,8 @@ final class LivePreview extends LinearLayout {
     private MainActivity.Programme current;
     private List<MainActivity.Programme> schedule=new ArrayList<>();
     private List<MainActivity.Channel> candidates=new ArrayList<>(); private int candidateIndex;
-    private boolean active, destroyed, autoFull;
-    private int generation;
+    private boolean active, autoFull; private volatile boolean destroyed;
+    private volatile int generation;
     private final Runnable updateClock=new Runnable(){public void run(){if(!active||destroyed)return;updateProgramme();handler.postDelayed(this,30000);}};
     LivePreview(Activity a){
         super(a);activity=a;setOrientation(HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);setPadding(d(16),d(12),d(12),d(12));setBackground(shape(0xff17191e,12));
@@ -58,14 +58,14 @@ final class LivePreview extends LinearLayout {
     void resume(boolean auto,boolean full){if(destroyed)return;active=true;autoFull=full;handler.removeCallbacks(updateClock);handler.post(updateClock);screen.setResizeMode(CajuzPrefs.resize(activity));if(auto)reload();else{generation++;apply(null,null);}}
     void cancelAutoFull(){autoFull=false;}
     void pause(){active=false;autoFull=false;generation++;handler.removeCallbacks(updateClock);release();}
-    void destroy(){destroyed=true;pause();reader.shutdownNow();}
+    void destroy(){destroyed=true;pause();handler.removeCallbacksAndMessages(null);reader.shutdownNow();}
     void reload(){reload(null);}
     void reload(String requested){
         final int g=++generation;
         final String last=activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).getString("last_channel","");
         final String savedIdentity=requested!=null?requested:activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).getString("last_identity","");
         reader.execute(()->{
-            MainActivity.Channel found=null;MainActivity.Programme p=null; List<MainActivity.Programme> programmesForChannel=Collections.emptyList(); ArrayList<MainActivity.Channel> eligible=new ArrayList<>(); String target=savedIdentity;
+            if(g!=generation||destroyed)return;MainActivity.Channel found=null;MainActivity.Programme p=null; List<MainActivity.Programme> programmesForChannel=Collections.emptyList(); ArrayList<MainActivity.Channel> eligible=new ArrayList<>(); String target=savedIdentity;
             try{
                 android.util.AtomicFile f=new android.util.AtomicFile(new File(activity.getFilesDir(),"library.json"));
                 JSONObject root=new JSONObject(new String(f.readFully(),StandardCharsets.UTF_8));
@@ -77,7 +77,7 @@ final class LivePreview extends LinearLayout {
                         JSONArray cs=src.optJSONArray("channels");if(cs==null)continue;
                         for(int j=0;j<cs.length();j++){
                             MainActivity.Channel x=decode(src,cs.getJSONObject(j));
-                            if(target.isEmpty()&&last.equals(x.key()))target=ChannelIdentity.key(x);if(enabled&&MainActivity.http(x.url)&&!Visibility.hidden(x,hidden,groups,countries))eligible.add(x);
+                            if(target.isEmpty()&&last.equals(x.key()))target=ChannelIdentity.key(x);if(enabled&&(savedIdentity.isEmpty()||ChannelIdentity.key(x).equals(savedIdentity))&&MainActivity.http(x.url)&&!Visibility.hidden(x,hidden,groups,countries))eligible.add(x);
                         }
                     }
                 }

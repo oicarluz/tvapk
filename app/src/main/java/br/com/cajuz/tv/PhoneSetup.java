@@ -40,7 +40,7 @@ final class PhoneSetup {
                 ImageView img=new ImageView(activity);img.setImageBitmap(qr);view.addView(img,new LinearLayout.LayoutParams(260,260));
                 TextView desc=new TextView(activity);desc.setText("Escaneie com o celular na mesma rede.\nUse apenas uma rede de confiança. A conexão local não é criptografada.\nCada alteração precisa ser aprovada nesta TV.\nSessão válida por 10 minutos.");desc.setGravity(android.view.Gravity.CENTER);view.addView(desc);
                 TextView url=new TextView(activity);url.setText(address);url.setTextSize(12);url.setTextIsSelectable(true);view.addView(url);
-                dialog=new AlertDialog.Builder(activity).setTitle("Configurar pelo celular").setView(view).setNegativeButton("Encerrar sessão",(d,i)->close()).create();dialog.setOnDismissListener(d->close());dialog.show();ui.postAtTime(expire,deadline);
+                dialog=new AlertDialog.Builder(activity).setTitle("Configurar pelo celular").setView(view).setNegativeButton("Encerrar sessão",(d,i)->close()).create();dialog.setOnDismissListener(d->close());dialog.show();ui.postDelayed(expire,Math.max(0,deadline-SystemClock.elapsedRealtime()));
             });
             while(!closed&&SystemClock.elapsedRealtime()<deadline){try(Socket c=s.accept()){client=c;if(!c.getInetAddress().isSiteLocalAddress())continue;c.setSoTimeout(3500);serve(c);}catch(SocketTimeoutException ignored){}catch(Exception ignored){}finally{client=null;}}
         }catch(Exception e){ui.post(()->{if(!closed)Toast.makeText(activity,"Não foi possível abrir a configuração local. Verifique a rede.",Toast.LENGTH_LONG).show();});}finally{ui.post(()->close());}},"cajuz-phone").start();
@@ -50,7 +50,7 @@ final class PhoneSetup {
     void serve(Socket socket)throws Exception{
         InputStream in=new BufferedInputStream(socket.getInputStream());String[] first=line(in,4096).split(" ");if(first.length!=3)return;
         Map<String,String> headers=new HashMap<>();for(int i=0;i<40;i++){String l=line(in,4096);if(l.isEmpty())break;int p=l.indexOf(':');if(p>0)headers.put(l.substring(0,p).trim().toLowerCase(Locale.ROOT),l.substring(p+1).trim());if(i==39)throw new IOException("Headers");}
-        if(closed||!host.equals(headers.get("host"))||!first[1].equals("/"+token)){reply(socket,404,"Não encontrado");return;}
+        if(closed||SystemClock.elapsedRealtime()>=deadline||!host.equals(headers.get("host"))||!first[1].equals("/"+token)){reply(socket,404,"Não encontrado");return;}
         if(first[0].equals("GET")){reply(socket,200,page());return;}
         if(!first[0].equals("POST")){reply(socket,405,"Método não permitido");return;}
         if(!("http://"+host).equals(headers.get("origin"))||!headers.getOrDefault("content-type","").startsWith("application/x-www-form-urlencoded")||headers.containsKey("transfer-encoding")){reply(socket,403,"Origem inválida");return;}
@@ -64,7 +64,7 @@ final class PhoneSetup {
         if(pending){reply(socket,409,"Já existe uma solicitação aguardando aprovação na TV.");return;}pending=true;
         ui.post(()->confirm(action,value,id,mode));reply(socket,200,"<h1>Solicitação enviada</h1><p>Confirme na televisão. Nenhuma alteração foi aplicada ainda.</p><a href='/"+token+"'>Voltar</a>");
     }
-    static boolean validUrl(String s){if(s.length()>4096)return false;try{URI u=new URI(s);return ("https".equalsIgnoreCase(u.getScheme())||"http".equalsIgnoreCase(u.getScheme()))&&u.getHost()!=null&&u.getRawFragment()==null;}catch(Exception e){return false;}}
+    static boolean validUrl(String s){if(s==null||s.length()>4096)return false;try{URI u=new URI(s);return ("https".equalsIgnoreCase(u.getScheme())||"http".equalsIgnoreCase(u.getScheme()))&&u.getHost()!=null&&u.getRawFragment()==null;}catch(Exception e){return false;}}
     String page(){
         StringBuilder options=new StringBuilder();
         try{JSONObject root=new JSONObject(new String(new AtomicFile(new File(activity.getFilesDir(),"library.json")).readFully(),StandardCharsets.UTF_8));JSONArray src=root.optJSONArray("sources");if(src!=null)for(int i=0;i<src.length();i++){JSONObject x=src.getJSONObject(i);options.append("<option value='").append(esc(x.getString("id"))).append("'>").append(esc(x.optString("name"))).append(x.optBoolean("enabled",true)?" (ativa)":" (desativada)").append("</option>");}}catch(Exception ignored){}

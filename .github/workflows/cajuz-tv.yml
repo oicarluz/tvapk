@@ -28,13 +28,18 @@ jobs:
         with:
           gradle-version: '8.10.2'
       - run: python3 tools/prepare-launcher.py upstream
-      - run: gradle :app:assembleDebug --stacktrace
+      - run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Cajuz-TV-test-results-0.12.0
+          path: app/build/test-results/testDebugUnitTest/
       - run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Cajuz-TV-0.11.0.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Cajuz-TV-0.11.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Cajuz-TV-0.12.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Cajuz-TV-0.12.0.apk
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Cajuz-TV-0.11.0
+          name: Cajuz-TV-0.12.0
           path: dist/
