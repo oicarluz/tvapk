@@ -2,6 +2,8 @@ name: Cajuz TV APK
 on:
   push:
     branches: [cajuz-tv]
+  pull_request:
+    branches: [cajuz-tv]
   workflow_dispatch:
 permissions:
   contents: read
