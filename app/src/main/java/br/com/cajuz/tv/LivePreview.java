@@ -82,8 +82,6 @@ final class LivePreview extends LinearLayout {
                 final String wanted=target;eligible.removeIf(x->!ChannelIdentity.key(x).equals(wanted));eligible=ChannelIdentity.order(activity,eligible);if(!eligible.isEmpty())found=eligible.get(0);
                 if(found!=null){programmesForChannel=EpgStore.schedule(activity,found);long now=System.currentTimeMillis();for(MainActivity.Programme item:programmesForChannel)if(item.start<=now&&item.end>now){p=item;break;}}
             }catch(Exception ignored){}
-                }
-            }catch(Exception ignored){}
             final MainActivity.Channel c=found;final MainActivity.Programme epg=p;final List<MainActivity.Programme> upcoming=programmesForChannel; final List<MainActivity.Channel> options=eligible;
             handler.post(()->{if(destroyed||!active||g!=generation)return;candidates=options;candidateIndex=0;schedule=upcoming;apply(c,epg);});
         });
