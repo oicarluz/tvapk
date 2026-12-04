@@ -1,7 +1,7 @@
-name: Cajuz TV APK
+name: Cajuz Launcher APK
 on:
   push:
-    branches: [cajuz-tv]
+    branches: [cajuz-launcher]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,6 +10,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: eb943afe0b713b2b947c096ee1e7ff0ee0430a40
+          path: upstream
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -21,13 +27,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - run: python3 tools/prepare-launcher.py upstream
       - run: gradle :app:assembleDebug --stacktrace
       - run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Cajuz-TV-0.1.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Cajuz-TV-0.2.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Cajuz-TV-0.2.0.apk
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Cajuz-TV-0.1.0.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Cajuz-TV-0.1.0
+          name: Cajuz-TV-0.2.0
           path: dist/

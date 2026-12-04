@@ -1,2 +1,9 @@
-# Cajuz TV
-Aplicativo Android TV nativo, sem listas incorporadas. Use fontes autorizadas. Importação M3U por URL ou arquivo via seletor Android, múltiplas listas locais, XMLTV por URL ou arquivo (inclusive gzip), categorias, busca, favoritos, canais ocultos e reprodução Media3. Longo OK ou menu do controle para ações. A programação depende de correspondência tvg-id com channel no XMLTV. A lista e EPG ficam localmente no dispositivo. O APK de teste é assinado com chave debug; para distribuição e atualizações estáveis, configure uma chave release privada. Compile com gradle :app:assembleDebug. A branch cajuz-tv é independente do projeto anterior.
+# Cajuz TV — 0.2.0 (fundação do launcher)
+
+Branch experimental separada de cajuz-tv. Base Free My TV (MIT), fixada no commit eb943afe0b713b2b947c096ee1e7ff0ee0430a40. O workflow importa a base e aplica tools/prepare-launcher.py antes de compilar. A licença original é incluída nos assets. O botão Live TV da base abre o módulo IPTV interno, não outro aplicativo. O pacote br.com.cajuz.tv é preservado; assinatura debug provisória, Android 8+. A Home ainda usa a interface upstream; o menu lateral e o vídeo embutido serão a próxima etapa. Recomendações requerem as integrações configuradas no launcher. A atualização upstream está desabilitada.
+
+## IPTV
+Lista IPTV-ORG Global pré-configurada e ativa, Brasil pré-configurada e inicialmente desativada. O usuário pode editar URL, desativar, reativar, excluir ou importar listas. Desativação preserva dados, favoritos, visibilidade e EPG. Canais ocultos continuam ocultos após atualização; ocultação por identidade global e seleção múltipla serão implementadas na etapa de deduplicação. Somente fontes autorizadas. HTTP é permitido para listas selecionadas pelo usuário; prefira HTTPS.
+
+## Compilação
+GitHub Actions Cajuz Launcher APK. APK debug para homologação, não distribuição definitiva. A assinatura permanente ainda requer chave protegida.
