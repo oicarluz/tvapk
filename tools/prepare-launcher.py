@@ -17,6 +17,8 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
     t=p.read_text().replace(old,new)
     if p.name=="HomeActivity.java":
         t=t.replace("private HomeView home;", "private CajuzHome home;").replace("new HomeView(this)", "new CajuzHome(this)").replace("HomeView h = home;", "CajuzHome h = home;")
+        # The Cajuz startup policy is the only automatic playback entry point.
+        t=t.replace('if (HomeMode.noteHomeShown(this) && SystemClock.elapsedRealtime() < 240_000 && "live".equals(Prefs.powerOn())) {', 'HomeMode.noteHomeShown(this);\n        if (false) {')
     if p.name=="HomeApps.java":
         a='''case LIVE_TV:
                 if (cvteSwitch(a, it)) return true;
