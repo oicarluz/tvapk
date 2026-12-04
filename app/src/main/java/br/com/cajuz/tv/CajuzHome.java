@@ -14,6 +14,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     private final Recs recs;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final LinearLayout menu, page;
+    private final LivePreview live;
     private final ScrollView scroll, sideScroll;
     private String section="Início";
     private boolean active,dead;
@@ -26,7 +27,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
         menu=column();menu.setPadding(dp(15),dp(20),dp(12),dp(15));menu.setBackgroundColor(0xff101114);sideScroll.addView(menu);
         addView(sideScroll,new LayoutParams(dp(174),-1));
         scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);page=column();page.setPadding(dp(22),dp(20),dp(22),dp(22));scroll.addView(page);addView(scroll,new LayoutParams(0,-1,1));
-        rebuildMenu();render(false);recs.addListener(this);
+        live=new LivePreview(a);rebuildMenu();render(false);recs.addListener(this);
     }
     int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     LinearLayout column(){LinearLayout l=new LinearLayout(activity);l.setOrientation(VERTICAL);return l;}
@@ -48,7 +49,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
         add(menu,button("Todos os apps",this::showAllApps,section.equals("Aplicativos")),-1,38,7);
         add(menu,button("⚙  Configurações",()->select("Configurações"),section.equals("Configurações")),-1,42,0);
     }
-    void select(String s){section=s;hero=null;rebuildMenu();render(true);}
+    void select(String s){if(!s.equals("Início"))live.pause();section=s;hero=null;rebuildMenu();render(true);if(active&&section.equals("Início"))live.resume();}
     void openPackage(String p){Intent i=HomeApps.launchIntent(activity.getPackageManager(),p);if(i!=null)try{activity.startActivity(i);}catch(Exception e){toast("Não foi possível abrir o aplicativo");}}
     void toast(String s){Toast.makeText(activity,s,Toast.LENGTH_SHORT).show();}
     void iptv(String tab){Intent i=new Intent(activity,MainActivity.class).putExtra("cajuz_tab",tab);activity.startActivity(i);}
@@ -64,8 +65,8 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             java.util.List<Recs.Pick> films=recs.now("movie"), series=recs.now("tv");
             java.util.List<Recs.Pick> picks=movies?films:shows?series:recs.now();
             if(hero==null&&!picks.isEmpty())hero=picks.get(0);
-            if(hero!=null)hero(hero);else emptyHero();
-            if(!movies&&!shows){heading("TV ao vivo");add(page,button("Assistir TV  ›",()->iptv("Ao vivo"),false),-1,52,12);}
+            if(!movies&&!shows){add(page,live,-1,216,14);}else if(hero!=null)hero(hero);else emptyHero();
+            if(!movies&&!shows&&films.isEmpty()&&series.isEmpty()){add(page,button("Configurar recomendações",this::settings,false),240,42,10);}
             if(!shows)rail("Filmes em destaque",films);
             if(!movies)rail("Séries em destaque",series);
         }
@@ -101,8 +102,8 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     void showRecents(){showAllApps();}
     void reset(boolean animated){select("Início");}
     boolean onKey(KeyEvent e){if(e.getKeyCode()==KeyEvent.KEYCODE_BACK&&!section.equals("Início")){if(e.getAction()==KeyEvent.ACTION_UP)select("Início");return true;}return false;}
-    void resume(){active=true;rebuildMenu();recs.refreshIfStale();handler.removeCallbacks(tick);handler.postDelayed(tick,60000);}
-    void pause(){active=false;handler.removeCallbacks(tick);}
-    void destroy(){dead=true;pause();recs.removeListener(this);}
+    void resume(){active=true;rebuildMenu();if(section.equals("Início"))live.resume();recs.refreshIfStale();handler.removeCallbacks(tick);handler.postDelayed(tick,60000);}
+    void pause(){active=false;live.pause();handler.removeCallbacks(tick);}
+    void destroy(){dead=true;pause();live.destroy();recs.removeListener(this);}
     public void onRecs(){if(dead||!active)return;handler.post(()->{if(dead||!active)return;if(section.equals("Início")||section.equals("Filmes")||section.equals("Séries")){View focused=findFocus();if(focused==null||focused.getParent()==menu||hero==null)render(false);}});}
 }

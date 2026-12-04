@@ -10,3 +10,6 @@ GitHub Actions Cajuz Launcher APK. APK debug para homologação, não distribui�
 
 ## 0.3.0
 Home nativa CajuzHome, navegação lateral Início, Favoritos, TV ao vivo, Filmes, Séries, apps fixados e Configurações. Recomendações via Recs da base, arte e títulos reais conforme chaves e serviços configurados. TV ao vivo e favoritos abrem o player interno; vídeo embutido e canais diretamente na Home serão implementados na etapa de reprodução. Configurações IPTV e Free My TV acessíveis no mesmo menu; assinatura provisória.
+
+## 0.4.0
+Player Media3 na Home (LivePreview). Recupera a última transmissão que chegou ao estado READY, valida lista ativa e canal não oculto antes de reproduzir. Sem histórico, pede seleção do primeiro canal. A Home libera o player ao sair e reabre ao retornar; tela cheia é a atividade IPTV interna. EPG local em cache quando carregado. Não há fallback de fontes nem garantia de reprodução sem interrupção na transição para tela cheia. A versão continua debug, sem validação em aparelho físico.

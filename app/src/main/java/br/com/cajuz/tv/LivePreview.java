@@ -1,0 +1,109 @@
+package br.com.cajuz.tv;
+
+import android.app.Activity;
+import android.content.*;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+import androidx.media3.common.*;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.ui.PlayerView;
+import org.json.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+
+final class LivePreview extends LinearLayout {
+    private final Activity activity;
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private final ExecutorService reader=Executors.newSingleThreadExecutor();
+    private final PlayerView screen;
+    private final TextView name, programme, status, action;
+    private final ProgressBar progress;
+    private ExoPlayer player;
+    private MainActivity.Channel channel;
+    private MainActivity.Programme current;
+    private boolean active, destroyed;
+    private int generation;
+    private final Runnable updateClock=new Runnable(){public void run(){if(!active||destroyed)return;updateProgramme();handler.postDelayed(this,30000);}};
+    LivePreview(Activity a){
+        super(a);activity=a;setOrientation(HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);setPadding(d(16),d(12),d(12),d(12));setBackground(shape(0xff17191e,12));
+        LinearLayout left=new LinearLayout(a);left.setOrientation(VERTICAL);left.setGravity(Gravity.CENTER_VERTICAL);
+        LayoutParams lp=new LayoutParams(0,-1,0.43f);lp.rightMargin=d(14);addView(left,lp);
+        TextView tag=label("TV AO VIVO",12,0xffff6547);tag.setTypeface(null,Typeface.BOLD);left.addView(tag);
+        name=label("Seu último canal",25,0xfff5f5f7);name.setTypeface(null,Typeface.BOLD);name.setMaxLines(2);left.addView(name);
+        programme=label("Selecione um canal para começar.",14,0xffbfc1c7);programme.setMaxLines(2);left.addView(programme);
+        progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(0xfff34c29));progress.setVisibility(GONE);left.addView(progress,new LayoutParams(-1,d(5)));
+        status=label("",12,0xffbfc1c7);status.setMaxLines(2);left.addView(status);
+        action=label("Escolher canal  ›",15,0xfff5f5f7);action.setPadding(d(12),0,d(8),0);action.setFocusable(true);action.setClickable(true);
+        android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();GradientDrawable focused=shape(0xff34363c,8);focused.setStroke(d(2),0xffffffff);states.addState(new int[]{android.R.attr.state_focused},focused);states.addState(new int[]{},shape(0xffa82e1d,8));action.setBackground(states);LayoutParams ap=new LayoutParams(-1,d(43));ap.topMargin=d(10);left.addView(action,ap);action.setOnClickListener(v->open());
+        screen=new PlayerView(a);screen.setUseController(false);screen.setFocusable(false);screen.setClickable(false);screen.setBackgroundColor(0xff08090c);addView(screen,new LayoutParams(0,-1,0.57f));
+    }
+    int d(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
+    GradientDrawable shape(int c,int r){GradientDrawable g=new GradientDrawable();g.setColor(c);g.setCornerRadius(d(r));return g;}
+    TextView label(String s,int size,int color){TextView t=new TextView(activity);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,d(4),0,d(4));return t;}
+    void open(){Intent i=new Intent(activity,MainActivity.class).putExtra("cajuz_tab","Ao vivo");if(channel!=null)i.putExtra("cajuz_channel",channel.key());pause();activity.startActivity(i);}
+    void resume(){if(destroyed)return;active=true;reload();handler.removeCallbacks(updateClock);handler.post(updateClock);}
+    void pause(){active=false;generation++;handler.removeCallbacks(updateClock);release();}
+    void destroy(){destroyed=true;pause();reader.shutdownNow();}
+    void reload(){
+        final int g=++generation;
+        final String last=activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).getString("last_channel","");
+        reader.execute(()->{
+            MainActivity.Channel found=null;MainActivity.Programme p=null;
+            try{
+                android.util.AtomicFile f=new android.util.AtomicFile(new File(activity.getFilesDir(),"library.json"));
+                JSONObject root=new JSONObject(new String(f.readFully(),StandardCharsets.UTF_8));
+                Set<String> hidden=new HashSet<>();JSONArray hs=root.optJSONArray("hidden");if(hs!=null)for(int i=0;i<hs.length();i++)hidden.add(hs.getString(i));
+                JSONArray sources=root.getJSONArray("sources");
+                if(!last.isEmpty()&&!hidden.contains(last)){
+                    for(int i=0;i<sources.length()&&found==null;i++){
+                        JSONObject src=sources.getJSONObject(i);if(!src.optBoolean("enabled",true))continue;
+                        JSONArray cs=src.optJSONArray("channels");if(cs==null)continue;
+                        for(int j=0;j<cs.length();j++){
+                            JSONObject c=cs.getJSONObject(j);MainActivity.Channel x=new MainActivity.Channel();x.source=src.getString("id");x.name=c.optString("name");x.id=c.optString("id");x.logo=c.optString("logo");x.url=c.optString("url");x.group=c.optString("group");
+                            if(last.equals(x.key())&&MainActivity.http(x.url)){found=x;break;}
+                        }
+                    }
+                }
+                if(found!=null&&!found.id.isEmpty()){
+                    File cache=new File(activity.getFilesDir(),"epg-"+found.source);
+                    if(cache.isFile())try(InputStream in=new FileInputStream(cache)){
+                        List<MainActivity.Programme> programmes=MainActivity.parseEpg(in,found.source).get(found.source+"|"+found.id);
+                        long now=System.currentTimeMillis();if(programmes!=null)for(MainActivity.Programme item:programmes)if(item.start<=now&&item.end>now){p=item;break;}
+                    }catch(Exception ignored){}
+                }
+            }catch(Exception ignored){}
+            final MainActivity.Channel c=found;final MainActivity.Programme epg=p;
+            handler.post(()->{if(destroyed||!active||g!=generation)return;apply(c,epg);});
+        });
+    }
+    void apply(MainActivity.Channel c,MainActivity.Programme p){
+        current=p;
+        if(c==null){release();channel=null;name.setText("Seu último canal");programme.setText("Escolha um canal para começar.");status.setText("");action.setText("Escolher canal  ›");progress.setVisibility(GONE);return;}
+        boolean same=channel!=null&&channel.key().equals(c.key())&&channel.url.equals(c.url)&&player!=null;
+        channel=c;name.setText(c.name);action.setText("▶  Tela cheia");updateProgramme();
+        if(!same)start(c);
+    }
+    void updateProgramme(){long now=System.currentTimeMillis();if(channel==null)return;if(current==null||now>=current.end||now<current.start){programme.setText("Programação não disponível");progress.setVisibility(GONE);return;}programme.setText(current.title);progress.setVisibility(VISIBLE);progress.setProgress((int)Math.max(0,Math.min(100,100L*(now-current.start)/Math.max(1,current.end-current.start))));}
+    void start(MainActivity.Channel c){
+        release();status.setText("Conectando…");
+        DefaultHttpDataSource.Factory ds=new DefaultHttpDataSource.Factory().setUserAgent("CajuzTV/0.4").setAllowCrossProtocolRedirects(true);
+        final ExoPlayer p=new ExoPlayer.Builder(activity).setMediaSourceFactory(new DefaultMediaSourceFactory(ds)).build();
+        player=p;screen.setPlayer(p);
+        p.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
+        p.setMediaItem(MediaItem.fromUri(c.url));
+        p.addListener(new Player.Listener(){
+            public void onPlaybackStateChanged(int state){if(player!=p)return;if(state==Player.STATE_READY)status.setText("Ao vivo");else if(state==Player.STATE_BUFFERING)status.setText("Carregando…");else if(state==Player.STATE_ENDED)status.setText("Transmissão encerrada");}
+            public void onPlayerError(PlaybackException e){if(player!=p)return;status.setText("Canal indisponível");action.setText("Escolher canal  ›");channel=null;release();}
+        });
+        p.prepare();p.play();
+    }
+    void release(){if(player!=null){ExoPlayer p=player;player=null;screen.setPlayer(null);p.release();}}
+}
