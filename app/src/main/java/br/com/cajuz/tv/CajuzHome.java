@@ -68,7 +68,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
         page.removeAllViews();scroll.scrollTo(0,0);
         if(section.equals("Configurações")){heading("Configurações");add(page,button("Launcher, aplicativos e integrações",this::settings,false),-1,55,10);add(page,button("Listas IPTV, fontes e EPG",()->iptv("Listas"),false),-1,55,10);add(page,button("Visibilidade dos canais",()->iptv("Visibilidade"),false),-1,55,10);add(page,button("Configurações do Android",()->activity.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)),false),-1,55,10);}
         else if(section.equals("Aplicativos")){heading("Meus aplicativos");apps();}
-        else if(section.equals("TV ao vivo")||section.equals("Favoritos")){boolean fav=section.equals("Favoritos");add(page,live,-1,216,10);channelRail(section,fav?favChannels:channels,60);add(page,button(fav?"Gerenciar favoritos":"Todos os canais e busca",()->iptv(fav?"Favoritos":"Ao vivo"),false),-1,44,8);}
+        else if(section.equals("TV ao vivo")||section.equals("Favoritos")){boolean fav=section.equals("Favoritos");add(page,live,-1,216,10);channelRail(section,fav?favChannels:channels,60);add(page,button("Guia de programação",()->iptv("Guia"),false),-1,44,8);add(page,button(fav?"Gerenciar favoritos":"Todos os canais e busca",()->iptv(fav?"Favoritos":"Ao vivo"),false),-1,44,8);}
         else{
             boolean movies=section.equals("Filmes"),shows=section.equals("Séries");
             java.util.List<Recs.Pick> films=recs.now("movie"), series=recs.now("tv");

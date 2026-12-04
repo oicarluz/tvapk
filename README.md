@@ -22,3 +22,6 @@ Identidade compartilhada para canais com tvg-id e país reconhecível; sem ident
 
 ## 0.7.0
 Home com menu lateral recolhível conforme foco, canais favoritos diretamente acessíveis, TV ao vivo e Favoritos com player embutido e seleção por controle remoto. Canais lidos em segundo plano, deduplicados e filtrados por visibilidade/lista ativa; logos com fila limitada. A grade completa, busca e ajustes continuam no módulo IPTV. A troca entre Home/Favoritos/TV ao vivo conserva a instância do player, mas o fullscreen ainda utiliza outra atividade. Ícones de apps recolhidos usam iniciais provisoriamente. Testes em TV e assinatura permanente pendentes.
+
+## 0.8.0
+Guia visual XMLTV em janelas de três horas, filtro de favoritos, associação manual de IDs EPG e fonte compartilhada além das fontes individuais. Cache validado e substituído atomicamente, atualização ao abrir IPTV quando o cache tem mais de seis horas, atualização manual, leitura XML/GZ progressiva com limite de 100 MiB descompactados. Home mostra programa atual e próximo quando disponíveis. A geração externa via IPTV-ORG EPG requer seleção e validação de fontes autorizadas; não há URL pública presumida nem coleta configurada ainda. Horários seguem fuso do dispositivo. Testes em TV pendentes.

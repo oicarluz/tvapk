@@ -31,10 +31,10 @@ jobs:
       - run: gradle :app:assembleDebug --stacktrace
       - run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Cajuz-TV-0.7.0.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Cajuz-TV-0.7.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Cajuz-TV-0.8.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Cajuz-TV-0.8.0.apk
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Cajuz-TV-0.7.0
+          name: Cajuz-TV-0.8.0
           path: dist/

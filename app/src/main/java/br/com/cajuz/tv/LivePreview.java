@@ -29,6 +29,7 @@ final class LivePreview extends LinearLayout {
     private ExoPlayer player;
     private MainActivity.Channel channel;
     private MainActivity.Programme current;
+    private List<MainActivity.Programme> schedule=new ArrayList<>();
     private List<MainActivity.Channel> candidates=new ArrayList<>(); private int candidateIndex;
     private boolean active, destroyed;
     private int generation;
@@ -62,7 +63,7 @@ final class LivePreview extends LinearLayout {
         final String last=activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).getString("last_channel","");
         final String savedIdentity=requested!=null?requested:activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).getString("last_identity","");
         reader.execute(()->{
-            MainActivity.Channel found=null;MainActivity.Programme p=null; ArrayList<MainActivity.Channel> eligible=new ArrayList<>(); String target=savedIdentity;
+            MainActivity.Channel found=null;MainActivity.Programme p=null; List<MainActivity.Programme> programmesForChannel=Collections.emptyList(); ArrayList<MainActivity.Channel> eligible=new ArrayList<>(); String target=savedIdentity;
             try{
                 android.util.AtomicFile f=new android.util.AtomicFile(new File(activity.getFilesDir(),"library.json"));
                 JSONObject root=new JSONObject(new String(f.readFully(),StandardCharsets.UTF_8));
@@ -79,16 +80,12 @@ final class LivePreview extends LinearLayout {
                     }
                 }
                 final String wanted=target;eligible.removeIf(x->!ChannelIdentity.key(x).equals(wanted));eligible=ChannelIdentity.order(activity,eligible);if(!eligible.isEmpty())found=eligible.get(0);
-                if(found!=null&&!found.id.isEmpty()){
-                    File cache=new File(activity.getFilesDir(),"epg-"+found.source);
-                    if(cache.isFile())try(InputStream in=new FileInputStream(cache)){
-                        List<MainActivity.Programme> programmes=MainActivity.parseEpg(in,found.source).get(found.source+"|"+found.id);
-                        long now=System.currentTimeMillis();if(programmes!=null)for(MainActivity.Programme item:programmes)if(item.start<=now&&item.end>now){p=item;break;}
-                    }catch(Exception ignored){}
+                if(found!=null){programmesForChannel=EpgStore.schedule(activity,found);long now=System.currentTimeMillis();for(MainActivity.Programme item:programmesForChannel)if(item.start<=now&&item.end>now){p=item;break;}}
+            }catch(Exception ignored){}
                 }
             }catch(Exception ignored){}
-            final MainActivity.Channel c=found;final MainActivity.Programme epg=p; final List<MainActivity.Channel> options=eligible;
-            handler.post(()->{if(destroyed||!active||g!=generation)return;candidates=options;candidateIndex=0;apply(c,epg);});
+            final MainActivity.Channel c=found;final MainActivity.Programme epg=p;final List<MainActivity.Programme> upcoming=programmesForChannel; final List<MainActivity.Channel> options=eligible;
+            handler.post(()->{if(destroyed||!active||g!=generation)return;candidates=options;candidateIndex=0;schedule=upcoming;apply(c,epg);});
         });
     }
     void apply(MainActivity.Channel c,MainActivity.Programme p){
@@ -98,7 +95,7 @@ final class LivePreview extends LinearLayout {
         channel=c;name.setText(c.name);action.setText("▶  Tela cheia");updateProgramme();
         if(!same)start(c);
     }
-    void updateProgramme(){long now=System.currentTimeMillis();if(channel==null)return;if(current==null||now>=current.end||now<current.start){programme.setText("Programação não disponível");progress.setVisibility(GONE);return;}programme.setText(current.title);progress.setVisibility(VISIBLE);progress.setProgress((int)Math.max(0,Math.min(100,100L*(now-current.start)/Math.max(1,current.end-current.start))));}
+    void updateProgramme(){long now=System.currentTimeMillis();if(channel==null)return;current=null;MainActivity.Programme next=null;for(MainActivity.Programme p:schedule){if(p.start<=now&&p.end>now)current=p;else if(p.start>now&&next==null)next=p;}String upcoming=next==null?"":"\nA seguir: "+new java.text.SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date(next.start))+" · "+next.title;if(current==null){programme.setText("Programação não disponível"+upcoming);progress.setVisibility(GONE);return;}programme.setText(current.title+upcoming);progress.setVisibility(VISIBLE);progress.setProgress((int)Math.max(0,Math.min(100,100L*(now-current.start)/Math.max(1,current.end-current.start))));}
     void start(MainActivity.Channel c){
         release();status.setText("Conectando…");
         DefaultHttpDataSource.Factory ds=new DefaultHttpDataSource.Factory().setUserAgent("CajuzTV/0.4").setAllowCrossProtocolRedirects(true);
@@ -112,6 +109,6 @@ final class LivePreview extends LinearLayout {
         });
         p.prepare();p.play();handler.postDelayed(()->{if(active&&player==p&&p.getPlaybackState()!=Player.STATE_READY)nextSource(p);},22000);
     }
-    void nextSource(ExoPlayer failed){handler.post(()->{if(!active||player!=failed)return;if(candidateIndex+1<candidates.size()){channel=candidates.get(++candidateIndex);current=null;updateProgramme();start(channel);status.setText("Tentando outra fonte…");}else{status.setText("Canal indisponível");action.setText("Escolher canal  ›");channel=null;release();}});}
+    void nextSource(ExoPlayer failed){handler.post(()->{if(!active||player!=failed)return;if(candidateIndex+1<candidates.size()){channel=candidates.get(++candidateIndex);current=null;schedule=Collections.emptyList();final MainActivity.Channel chosen=channel;reader.execute(()->{List<MainActivity.Programme> result=EpgStore.schedule(activity,chosen);handler.post(()->{if(active&&channel==chosen){schedule=result;updateProgramme();}});});updateProgramme();start(channel);status.setText("Tentando outra fonte…");}else{status.setText("Canal indisponível");action.setText("Escolher canal  ›");channel=null;release();}});}
     void release(){if(player!=null){ExoPlayer p=player;player=null;screen.setPlayer(null);p.release();}}
 }

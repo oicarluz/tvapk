@@ -62,9 +62,10 @@ public class MainActivity extends Activity {
     inPlayer=false; root=row();root.setGravity(Gravity.TOP);root.setBackgroundColor(BG);setContentView(root);
     nav=column();nav.setPadding(d(20),d(22),d(8),d(12));nav.setBackgroundColor(0xff15161d);root.addView(nav,new LinearLayout.LayoutParams(d(164),-1));
     TextView brand=text("CAJUZ TV",22,RED);brand.setTypeface(null,Typeface.BOLD);add(nav,brand,-1,56);
-    for(String n:new String[]{"Início","Ao vivo","Favoritos","Buscar","Listas","Visibilidade","Ocultos"}){TextView b=button((n.equals(tab)?"●  ":"")+n,()->{tab=n;query="";listFilter="";show();});add(nav,b,-1,46);}
+    for(String n:new String[]{"Início","Ao vivo","Favoritos","Guia","Buscar","Listas","Visibilidade","Ocultos"}){TextView b=button((n.equals(tab)?"●  ":"")+n,()->{tab=n;query="";listFilter="";show();});add(nav,b,-1,46);}
     scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);root.addView(scroll,new LinearLayout.LayoutParams(0,-1,1));content=column();content.setPadding(d(24),d(20),d(20),d(24));scroll.addView(content);
     if(tab.equals("Listas")){lists();return;}
+    if(tab.equals("Guia")){epgPage();return;}
     if(tab.equals("Visibilidade")||tab.equals("Ocultos")){visibility();return;}
     if(tab.equals("Buscar")){EditText e=new EditText(this);e.setSingleLine(true);e.setTextColor(WHITE);e.setHintTextColor(GRAY);e.setHint("Nome do canal");e.setText(query);add(content,e,-1,52);e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);e.setOnEditorActionListener((v,a,k)->{query=e.getText().toString().trim();show();return true;});add(content,button("Pesquisar",()->{query=e.getText().toString().trim();show();}),140,44);}
     ArrayList<Channel> all=new ArrayList<>();
@@ -113,11 +114,61 @@ public class MainActivity extends Activity {
     l.setOnClickListener(v->{if(isHidden(c))options(c);else play(c);});l.setOnLongClickListener(v->{options(c);return true;});l.setOnKeyListener((v,k,event)->{if(k==KeyEvent.KEYCODE_MENU&&event.getAction()==KeyEvent.ACTION_UP){options(c);return true;}return false;});return l;
   }
   void loadLogo(String url,ImageView v){if(!http(url))return;Bitmap b=cache.get(url);if(b!=null){v.setImageBitmap(b);return;}logos.execute(()->{try(InputStream in=open(url)){byte[] bytes=readBytes(in,2*1024*1024);BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.length,o);o.inSampleSize=Math.max(1,Math.max(o.outWidth,o.outHeight)/300);o.inJustDecodeBounds=false;Bitmap im=BitmapFactory.decodeByteArray(bytes,0,bytes.length,o);if(im!=null){cache.put(url,im);runOnUiThread(()->v.setImageBitmap(im));}}catch(Exception ignored){}});}
-  void options(Channel c){String[] a={isHidden(c)?"Reexibir canal":"Ocultar canal",isFavorite(c)?"Remover favorito":"Adicionar favorito","Programação","Assistir","Fontes e qualidade"};new AlertDialog.Builder(this).setTitle(c.name).setItems(a,(di,i)->{if(i==0){if(isHidden(c)&&Visibility.rule(c,hiddenGroups,hiddenCountries)){toast("Remova a regra de ocultação nas configurações");return;}setHidden(c,!isHidden(c));save();show();}if(i==1){toggleFavorite(c);save();show();}if(i==2)programme(c);if(i==3){if(isHidden(c))toast("Reexiba o canal primeiro");else play(c);}if(i==4)sourceOptions(c);}).show();}
+  void options(Channel c){String[] a={isHidden(c)?"Reexibir canal":"Ocultar canal",isFavorite(c)?"Remover favorito":"Adicionar favorito","Programação","Assistir","Fontes e qualidade","Associar EPG"};new AlertDialog.Builder(this).setTitle(c.name).setItems(a,(di,i)->{if(i==0){if(isHidden(c)&&Visibility.rule(c,hiddenGroups,hiddenCountries)){toast("Remova a regra de ocultação nas configurações");return;}setHidden(c,!isHidden(c));save();show();}if(i==1){toggleFavorite(c);save();show();}if(i==2)programme(c);if(i==3){if(isHidden(c))toast("Reexiba o canal primeiro");else play(c);}if(i==4)sourceOptions(c);if(i==5)mapEpg(c);}).show();}
   void toggle(Set<String> s,String k){if(!s.remove(k))s.add(k);}
-  void programme(Channel c){ArrayList<Programme> ps=guide.get(c.source+"|"+c.id);StringBuilder sb=new StringBuilder();SimpleDateFormat fmt=new SimpleDateFormat("dd/MM HH:mm",Locale.getDefault());long now=System.currentTimeMillis();if(ps!=null)for(Programme p:ps)if(p.end>now&&sb.length()<12000)sb.append(fmt.format(new Date(p.start))).append(" — ").append(p.title).append("\n\n");new AlertDialog.Builder(this).setTitle(c.name+" • Programação").setMessage(sb.length()==0?"Nenhum programa disponível. Configure XMLTV na lista.":sb.toString()).setPositiveButton("Fechar",null).show();}
-  Programme current(Channel c){if(c.id.isEmpty())return null;List<Programme> p=guide.get(c.source+"|"+c.id);long n=System.currentTimeMillis();if(p!=null)for(Programme x:p)if(x.start<=n&&x.end>n)return x;return null;}
+  void programme(Channel c){List<Programme> ps=schedule(c);StringBuilder sb=new StringBuilder();SimpleDateFormat fmt=new SimpleDateFormat("dd/MM HH:mm",Locale.getDefault());long now=System.currentTimeMillis();if(ps!=null)for(Programme p:ps)if(p.end>now&&sb.length()<12000)sb.append(fmt.format(new Date(p.start))).append(" — ").append(p.title).append(p.desc==null||p.desc.isEmpty()?"":"\n"+p.desc).append("\n\n");new AlertDialog.Builder(this).setTitle(c.name+" • Programação").setMessage(sb.length()==0?"Nenhum programa disponível. Configure XMLTV na lista.":sb.toString()).setPositiveButton("Fechar",null).show();}
+  List<Programme> schedule(Channel c){
+    String mapped=EpgStore.mapped(this,c);List<Programme> local=guide.get(c.source+"|"+mapped);
+    if(local!=null&&!local.isEmpty())return local;
+    List<Programme> shared=guide.get(EpgStore.SHARED+"|"+mapped);return shared==null?Collections.emptyList():shared;
+  }
+  Programme current(Channel c){long now=System.currentTimeMillis();for(Programme p:schedule(c))if(p.start<=now&&p.end>now)return p;return null;}
+  Programme next(Channel c){long now=System.currentTimeMillis();for(Programme p:schedule(c))if(p.start>now)return p;return null;}
+  long epgStart=0;int epgPageIndex=0;boolean epgFavorites=false;
+  void epgPage(){
+    title("Guia de programação");long now=System.currentTimeMillis();
+    if(epgStart==0)epgStart=now-now%1800000L;
+    final long start=epgStart,end=start+3*3600000L;
+    SimpleDateFormat date=new SimpleDateFormat("EEE, dd/MM · HH:mm",new Locale("pt","BR"));
+    note(date.format(new Date(start))+" — "+new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date(end)));
+    LinearLayout controls=row();add(content,controls,-1,-2);
+    add(controls,button("‹  3h",()->{epgStart-=3*3600000L;show();}),-2,42);
+    add(controls,button("Agora",()->{epgStart=0;show();}),-2,42);
+    add(controls,button("3h  ›",()->{epgStart+=3*3600000L;show();}),-2,42);
+    add(controls,button(epgFavorites?"Favoritos":"Todos",()->{epgFavorites=!epgFavorites;epgPageIndex=0;show();}),-2,42);
+    add(controls,button("Atualizar",()->refreshAllEpg(true)),-2,42);
+    ArrayList<Channel> list=new ArrayList<>();for(Source src:sources)if(src.enabled)for(Channel c:src.channels)if(!isHidden(c)&&(!epgFavorites||isFavorite(c)))list.add(c);
+    list=new ArrayList<>(ChannelIdentity.collapse(this,list));
+    list.sort((a,b)->Boolean.compare(schedule(b).size()>0,schedule(a).size()>0));
+    int pageSize=12,last=Math.max(0,(list.size()-1)/pageSize);epgPageIndex=Math.min(epgPageIndex,last);
+    LinearLayout pager=row();add(content,pager,-1,-2);
+    add(pager,button("‹",()->{if(epgPageIndex>0){epgPageIndex--;show();}}),60,40);
+    add(pager,text("Página "+(epgPageIndex+1)+"/"+(last+1)+" · "+list.size()+" canais",14,GRAY),-2,40);
+    add(pager,button("›",()->{if(epgPageIndex<last){epgPageIndex++;show();}}),60,40);
+    HorizontalScrollView horizontal=new HorizontalScrollView(this);horizontal.setHorizontalScrollBarEnabled(false);
+    LinearLayout grid=column();horizontal.addView(grid);add(content,horizontal,-1,-2);
+    int labelWidth=155, timeWidth=180;SimpleDateFormat hour=new SimpleDateFormat("HH:mm",Locale.getDefault());
+    LinearLayout header=row();add(grid,header,-1,36);add(header,text("Canal",14,GRAY),labelWidth,36);
+    for(int i=0;i<6;i++)add(header,text(hour.format(new Date(start+i*1800000L)),14,GRAY),timeWidth,36);
+    for(int i=epgPageIndex*pageSize;i<Math.min(list.size(),(epgPageIndex+1)*pageSize);i++){
+      Channel c=list.get(i);LinearLayout line=row();add(grid,line,-1,66);TextView channel=button(c.name,()->play(c));channel.setSingleLine(true);channel.setEllipsize(android.text.TextUtils.TruncateAt.END);channel.setOnLongClickListener(v->{mapEpg(c);return true;});add(line,channel,labelWidth,60);
+      FrameLayout timeline=new FrameLayout(this);line.addView(timeline,new LinearLayout.LayoutParams(d(6*(timeWidth+10)),d(60)));
+      boolean has=false;long cursor=start;
+      for(Programme p:schedule(c)){if(p.end<=start||p.start>=end)continue;long a=Math.max(cursor,Math.max(start,p.start)),b=Math.min(end,p.end);if(b<=a)continue;has=true;cursor=b;
+        int x=d((float)(a-start)/1800000f*(timeWidth+10)),w=Math.max(d(8),d((float)(b-a)/1800000f*(timeWidth+10))-d(4));
+        TextView cell=button(hour.format(new Date(p.start))+"  "+p.title,()->new AlertDialog.Builder(this).setTitle(p.title).setMessage(hour.format(new Date(p.start))+" – "+hour.format(new Date(p.end))+(p.desc==null?"":"\n\n"+p.desc)).setPositiveButton("Assistir",(di,k)->play(c)).setNegativeButton("Fechar",null).show());cell.setTextSize(13);cell.setMaxLines(2);cell.setEllipsize(android.text.TextUtils.TruncateAt.END);if(p.start<=now&&p.end>now)cell.setTextColor(0xffff8c76);
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w,-1);lp.leftMargin=x;timeline.addView(cell,lp);
+      }
+      if(!has){TextView empty=button("Sem programação · associar canal",()->mapEpg(c));timeline.addView(empty,new FrameLayout.LayoutParams(d(360),-1));}
+    }
+    if(list.isEmpty())note("Nenhum canal visível nas listas ativas.");
+    add(content,button("Configurar fontes EPG",()->{tab="Listas";show();}),-1,42);
+  }
+  void mapEpg(Channel c){ArrayList<String> ids=new ArrayList<>();for(String key:guide.keySet()){if(key.startsWith(c.source+"|")||key.startsWith(EpgStore.SHARED+"|")){String id=key.substring(key.indexOf('|')+1);if(!ids.contains(id))ids.add(id);}}
+    Collections.sort(ids);EditText search=new EditText(this);search.setSingleLine(true);search.setText(EpgStore.mapped(this,c));search.setHint("ID XMLTV");new AlertDialog.Builder(this).setTitle("Associar EPG · "+c.name).setView(search).setNeutralButton("Buscar IDs",(di,i)->ask("Buscar identificador XMLTV",c.name,q->{ArrayList<String> matches=new ArrayList<>();for(String id:ids)if(id.toLowerCase(Locale.ROOT).contains(q.toLowerCase(Locale.ROOT)))matches.add(id);if(matches.isEmpty()){toast("Nenhum identificador encontrado");return;}if(matches.size()>100)matches.subList(100,matches.size()).clear();choose("Identificador XMLTV",matches,id->{EpgStore.map(this,c,id);show();});})).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",(di,i)->{EpgStore.map(this,c,search.getText().toString().trim());if(!inPlayer)show();}).show();
+  }
   void lists(){title("Minhas listas");note("M3U / M3U8 • XMLTV • dados armazenados no dispositivo");
+    add(content,button("Fonte EPG compartilhada",()->{EditText e=new EditText(this);e.setSingleLine(true);e.setText(EpgStore.url(this,EpgStore.SHARED));e.setHint("https://…/guide.xml.gz");new AlertDialog.Builder(this).setTitle("EPG compartilhado (XMLTV ou GZ)").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",(di,i)->{String u=e.getText().toString().trim();if(!u.isEmpty()&&!http(u)){toast("URL inválida");return;}EpgStore.setUrl(this,EpgStore.SHARED,u);guide.keySet().removeIf(k->k.startsWith(EpgStore.SHARED+"|"));new File(getFilesDir(),"epg-"+EpgStore.SHARED).delete();if(!u.isEmpty())loadGuide(EpgStore.SHARED,u,null,true);show();}).show();}),-1,45);
     LinearLayout r=row();add(content,r,-1,-2);add(r,button("+ Link M3U",()->ask("Adicionar lista por link","https://…",u->importList(u,null,null))),-2,48);add(r,button("+ Arquivo M3U",()->pick(PICK_M3U)), -2,48);add(r,button("Atualizar EPG",()->refreshAllEpg(true)),-2,48);
     for(Source s:sources){LinearLayout item=column();item.setPadding(d(14),d(12),d(14),d(8));item.setBackground(shape(PANEL,12,0));add(content,item,-1,-2);TextView name=text(s.name+"  •  "+s.channels.size()+" canais  •  "+(s.enabled?"Ativa":"Desativada"),20,WHITE);name.setTypeface(null,Typeface.BOLD);add(item,name,-1,38);add(item,text(s.epg.isEmpty()?"EPG não configurado":"EPG configurado",14,GRAY),-1,30);HorizontalScrollView actionScroll=new HorizontalScrollView(this);actionScroll.setHorizontalScrollBarEnabled(false);LinearLayout actions=row();actionScroll.addView(actions);add(item,actionScroll,-1,-2);add(actions,button(s.enabled?"Desativar":"Ativar",()->{s.enabled=!s.enabled;save();show();if(s.enabled&&s.channels.isEmpty()&&http(s.url))importList(s.url,null,s);else if(s.enabled)refreshEpg(s,false);}),-2,44);add(actions,button("Renomear",()->ask("Nome da lista",s.name,v->{s.name=v;save();show();})),-2,44);add(actions,button("EPG link",()->ask("URL do XMLTV",s.epg,u->{if(!http(u)){toast("URL inválida");return;}s.epg=u;save();refreshEpg(s,true);})),-2,44);add(actions,button("EPG arquivo",()->{targetEpg=s.id;pick(PICK_EPG);}),-2,44);
       if(!s.url.isEmpty())add(actions,button("Editar URL",()->ask("URL M3U",s.url,u->{if(!http(u)){toast("URL inválida");return;}importList(u,null,s);})), -2,44);if(!s.url.isEmpty())add(actions,button("Atualizar",()->importList(s.url,null,s)),-2,44);add(actions,button("Remover",()->new AlertDialog.Builder(this).setTitle("Remover "+s.name+"?").setNegativeButton("Cancelar",null).setPositiveButton("Remover",(di,i)->{sources.remove(s);hidden.removeIf(k->k.startsWith(s.id+"|"));favorites.removeIf(k->k.startsWith(s.id+"|"));guide.keySet().removeIf(k->k.startsWith(s.id+"|"));new File(getFilesDir(),"epg-"+s.id).delete();save();show();}).show()),-2,44);
@@ -201,11 +252,32 @@ public class MainActivity extends Activity {
   static int comma(String s){boolean q=false;for(int i=0;i<s.length();i++){char c=s.charAt(i);if(c=='"')q=!q;else if(c==','&&!q)return i;}return -1;}
   static Parsed parse(String body,String id,String base){try{return parseReader(new BufferedReader(new StringReader(body)),id,base);}catch(IOException e){throw new IllegalArgumentException(e);}}
   static Parsed parseReader(BufferedReader reader,String id,String base)throws IOException{Parsed p=new Parsed();Channel c=null;String line;long chars=0;while((line=reader.readLine())!=null){chars+=line.length()+1;if(chars>110L*1024*1024||line.length()>65536)throw new IOException("Lista excede o limite de segurança");String s=line.replace("\uFEFF","").trim();if(s.startsWith("#EXTM3U")){p.epg=attr(s,"url-tvg");if(p.epg.isEmpty())p.epg=attr(s,"x-tvg-url");if(p.epg.contains(","))p.epg=p.epg.split(",")[0].trim();if(!http(p.epg))p.epg="";}else if(s.startsWith("#EXTINF:")){int k=comma(s);String a=k<0?s:s.substring(0,k);c=new Channel();c.source=id;c.id=attr(a,"tvg-id");c.country=Visibility.country(attr(a,"tvg-country"),c.id);c.logo=attr(a,"tvg-logo");c.group=attr(a,"group-title");c.name=k<0?attr(a,"tvg-name"):s.substring(k+1).trim();if(c.name.isEmpty())c.name="Canal";}else if(s.startsWith("#EXTGRP:")&&c!=null){c.group=s.substring(8).trim();}else if(!s.isEmpty()&&!s.startsWith("#")){if(c==null)continue;if(!http(s)&&http(base))try{s=new URL(new URL(base),s).toString();}catch(Exception ignored){}if(http(s)){c.url=s;if(p.channels.size()>=30000)throw new IOException("Limite de 30 mil canais por lista");p.channels.add(c);}c=null;}}return p;}
-  void refreshAllEpg(boolean notify){for(Source s:sources){if(!s.enabled)continue;if(!s.epg.isEmpty())refreshEpg(s,notify);else{File f=new File(getFilesDir(),"epg-"+s.id);if(f.exists())readEpg(s,Uri.fromFile(f),false);}}if(notify)toast("Atualizando programação…");}
-  void refreshEpg(Source s,boolean notify){if(!http(s.epg))return;readEpg(s,null,notify);}
-  void readEpg(Source s,Uri file,boolean notify){final String url=s.epg;io.execute(()->{try(InputStream raw=file==null?open(url):getContentResolver().openInputStream(file);InputStream in=gzip(raw)){byte[] xml=readBytes(in,100*1024*1024);Map<String,ArrayList<Programme>> parsed=parseEpg(new ByteArrayInputStream(xml),s.id);if(file==null||!"file".equals(file.getScheme())){android.util.AtomicFile cacheFile=new android.util.AtomicFile(new File(getFilesDir(),"epg-"+s.id));FileOutputStream out=cacheFile.startWrite();try{out.write(xml);cacheFile.finishWrite(out);}catch(Exception ex){cacheFile.failWrite(out);throw ex;}}runOnUiThread(()->{if(!sources.contains(s))return;if(file!=null&&!"file".equals(file.getScheme())){s.epg="";save();}guide.keySet().removeIf(k->k.startsWith(s.id+"|"));guide.putAll(parsed);if(!inPlayer)show();if(notify)toast("Programação atualizada");});}catch(Exception e){if(notify)runOnUiThread(()->toast("Não foi possível carregar XMLTV"));}});}
+  void refreshAllEpg(boolean notify){
+    for(Source s:sources)if(s.enabled)loadGuide(s.id,s.epg,null,notify);
+    String shared=EpgStore.url(this,EpgStore.SHARED);if(!shared.isEmpty())loadGuide(EpgStore.SHARED,shared,null,notify);
+    if(notify)toast("Atualizando programação…");
+  }
+  void refreshEpg(Source s,boolean notify){if(s.enabled)loadGuide(s.id,s.epg,null,notify);}
+  void readEpg(Source s,Uri file,boolean notify){loadGuide(s.id,s.epg,file,notify);}
+  void loadGuide(String id,String url,Uri file,boolean force){
+    io.execute(()->{
+      Map<String,ArrayList<Programme>> result=EpgStore.read(this,id);
+      if(!result.isEmpty())publishGuide(id,result);
+      try{
+        if(file!=null&&!"file".equals(file.getScheme())){
+          try(InputStream in=getContentResolver().openInputStream(file)){result=EpgStore.replace(this,id,in);}
+          handler.post(()->{for(Source src:sources)if(src.id.equals(id)){src.epg="";save();break;}});
+        }else if(http(url)&&(force||EpgStore.stale(this,id))){
+          try(InputStream in=open(url)){result=EpgStore.replace(this,id,in);}
+        }else return;
+        publishGuide(id,result);
+        if(force)runOnUiThread(()->toast("Programação atualizada"));
+      }catch(Exception e){if(force)runOnUiThread(()->toast("Falha no EPG; último guia válido preservado"));}
+    });
+  }
+  void publishGuide(String id,Map<String,ArrayList<Programme>> result){runOnUiThread(()->{if(isFinishing()||isDestroyed())return;if(!id.equals(EpgStore.SHARED)){boolean exists=false;for(Source src:sources)if(src.id.equals(id)&&src.enabled)exists=true;if(!exists)return;}guide.keySet().removeIf(k->k.startsWith(id+"|"));guide.putAll(result);if(!inPlayer&&tab.equals("Guia"))show();});}
   static long date(String v){if(v==null)return 0;v=v.trim();try{SimpleDateFormat f=new SimpleDateFormat(v.length()>14?"yyyyMMddHHmmss Z":"yyyyMMddHHmmss",Locale.US);f.setTimeZone(TimeZone.getTimeZone("UTC"));f.setLenient(false);return f.parse(v).getTime();}catch(Exception e){return 0;}}
-  static Map<String,ArrayList<Programme>> parseEpg(InputStream in,String id)throws Exception{HashMap<String,ArrayList<Programme>> map=new HashMap<>();XmlPullParser x=Xml.newPullParser();x.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES,false);x.setInput(in,null);Programme p=null;String key="";long now=System.currentTimeMillis();int event;while((event=x.next())!=XmlPullParser.END_DOCUMENT){if(event==XmlPullParser.START_TAG){String n=x.getName();if(n.equals("programme")){p=new Programme();p.start=date(x.getAttributeValue(null,"start"));p.end=date(x.getAttributeValue(null,"stop"));key=id+"|"+x.getAttributeValue(null,"channel");}else if(p!=null&&n.equals("title")){String t=x.nextText();if(p.title==null)p.title=t;}}else if(event==XmlPullParser.END_TAG&&x.getName().equals("programme")&&p!=null){if(p.title!=null&&p.end>now-3600000&&p.start<now+7L*86400000)map.computeIfAbsent(key,k->new ArrayList<>()).add(p);p=null;}}for(ArrayList<Programme> a:map.values())a.sort(Comparator.comparingLong(v->v.start));return map;}
+  static Map<String,ArrayList<Programme>> parseEpg(InputStream in,String id)throws Exception{HashMap<String,ArrayList<Programme>> map=new HashMap<>();XmlPullParser x=Xml.newPullParser();x.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES,false);x.setInput(in,null);Programme p=null;String key="";long now=System.currentTimeMillis();int event;while((event=x.next())!=XmlPullParser.END_DOCUMENT){if(event==XmlPullParser.START_TAG){String n=x.getName();if(n.equals("programme")){p=new Programme();p.start=date(x.getAttributeValue(null,"start"));p.end=date(x.getAttributeValue(null,"stop"));key=id+"|"+x.getAttributeValue(null,"channel");}else if(p!=null&&n.equals("title")){String t=x.nextText();if(p.title==null)p.title=t;}else if(p!=null&&n.equals("desc")){String t=x.nextText();if(p.desc==null)p.desc=t;}}else if(event==XmlPullParser.END_TAG&&x.getName().equals("programme")&&p!=null){if(p.title!=null&&p.end>p.start&&p.end>now-3600000&&p.start<now+7L*86400000)map.computeIfAbsent(key,k->new ArrayList<>()).add(p);p=null;}}for(ArrayList<Programme> a:map.values())a.sort(Comparator.comparingLong(v->v.start));return map;}
   ArrayList<Channel> alternatives(Channel c){ArrayList<Channel> out=new ArrayList<>();String id=ChannelIdentity.key(c);for(Source src:sources)if(src.enabled)for(Channel x:src.channels)if(ChannelIdentity.key(x).equals(id)&&!isHidden(x)&&http(x.url))out.add(x);return ChannelIdentity.order(this,out);}
   String sourceName(Channel c){for(Source src:sources)if(src.id.equals(c.source))return src.name;return "Lista";}
   void sourceOptions(Channel c){ArrayList<Channel> choices=alternatives(c);if(choices.isEmpty()){toast("Nenhuma fonte ativa");return;}ArrayList<String> names=new ArrayList<>();names.add("Automático · melhor qualidade identificada");for(Channel x:choices)names.add(sourceName(x)+" · "+ChannelIdentity.qualityLabel(x)+" · "+x.name);new AlertDialog.Builder(this).setTitle("Fonte preferida").setItems(names.toArray(new String[0]),(di,i)->{ChannelIdentity.prefer(this,c,i==0?null:choices.get(i-1));if(inPlayer)play(c);else show();}).show();}
