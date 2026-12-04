@@ -7,3 +7,6 @@ Lista IPTV-ORG Global pré-configurada e ativa, Brasil pré-configurada e inicia
 
 ## Compilação
 GitHub Actions Cajuz Launcher APK. APK debug para homologação, não distribuição definitiva. A assinatura permanente ainda requer chave protegida.
+
+## 0.3.0
+Home nativa CajuzHome, navegação lateral Início, Favoritos, TV ao vivo, Filmes, Séries, apps fixados e Configurações. Recomendações via Recs da base, arte e títulos reais conforme chaves e serviços configurados. TV ao vivo e favoritos abrem o player interno; vídeo embutido e canais diretamente na Home serão implementados na etapa de reprodução. Configurações IPTV e Free My TV acessíveis no mesmo menu; assinatura provisória.

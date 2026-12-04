@@ -15,6 +15,8 @@ p.write_text(script.split("# --- Build\n",1)[0])
 subprocess.run(["bash",str(p),"--generic"],check=True,cwd=up)
 for p in (up/"app/src/io/freemytv").glob("*.java"):
     t=p.read_text().replace(old,new)
+    if p.name=="HomeActivity.java":
+        t=t.replace("private HomeView home;", "private CajuzHome home;").replace("new HomeView(this)", "new CajuzHome(this)").replace("HomeView h = home;", "CajuzHome h = home;")
     if p.name=="HomeApps.java":
         a='''case LIVE_TV:
                 if (cvteSwitch(a, it)) return true;
