@@ -28,3 +28,6 @@ Guia visual XMLTV em janelas de três horas, filtro de favoritos, associação m
 
 ## 0.9.0
 Catálogo cinematográfico: capas e serviços reais via Recs, filtros por serviço e busca limitada às recomendações disponíveis (não busca global TMDB), detalhes com abertura de título quando há deep link e do serviço nos demais casos. Continue assistindo via WatchNext/Plex quando os provedores e permissões oferecem dados; imagens por WatchArt e progresso informado pelo serviço. Ícones reais dos aplicativos instalados, fixação/desafixação e reordenação via OK longo, correção da lista inicial nula. Sem chave TMDB ou serviços configurados não se inventam recomendações. A reprodução continua nos serviços autorizados e sujeitos à conta. Não foram realizados testes físicos.
+
+## 0.10.0
+Configurações organizadas por área no launcher. Preferências persistentes: inicialização com prévia, tela cheia no primeiro resume ou sem autoplay; visibilidade de fileiras da Home, menu automático/expandido/compacto, cor de destaque do launcher, som da prévia, fallback, proporção do vídeo e intervalo EPG. Configurações avançadas de streaming, controle e sistema reaproveitam as telas originais acessíveis por atalhos categorizados. Não há reimplementação integral das telas upstream nem backup, PIN parental ou assinatura permanente nesta versão. Teste em TV pendente.

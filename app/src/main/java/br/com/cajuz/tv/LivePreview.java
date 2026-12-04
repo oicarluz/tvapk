@@ -31,7 +31,7 @@ final class LivePreview extends LinearLayout {
     private MainActivity.Programme current;
     private List<MainActivity.Programme> schedule=new ArrayList<>();
     private List<MainActivity.Channel> candidates=new ArrayList<>(); private int candidateIndex;
-    private boolean active, destroyed;
+    private boolean active, destroyed, autoFull;
     private int generation;
     private final Runnable updateClock=new Runnable(){public void run(){if(!active||destroyed)return;updateProgramme();handler.postDelayed(this,30000);}};
     LivePreview(Activity a){
@@ -52,10 +52,12 @@ final class LivePreview extends LinearLayout {
     TextView label(String s,int size,int color){TextView t=new TextView(activity);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,d(4),0,d(4));return t;}
     void open(){openChannel(channel);}
     void openChannel(MainActivity.Channel c){Intent i=new Intent(activity,MainActivity.class).putExtra("cajuz_tab","Ao vivo");if(c!=null)i.putExtra("cajuz_channel",ChannelIdentity.key(c));pause();activity.startActivity(i);}
-    void tune(MainActivity.Channel c){if(destroyed)return;active=true;reload(ChannelIdentity.key(c));}
+    void tune(MainActivity.Channel c){if(destroyed)return;autoFull=false;active=true;reload(ChannelIdentity.key(c));}
     static MainActivity.Channel decode(JSONObject src,JSONObject c)throws JSONException{MainActivity.Channel x=new MainActivity.Channel();x.source=src.getString("id");x.name=c.optString("name");x.id=c.optString("id");x.logo=c.optString("logo");x.url=c.optString("url");x.group=c.optString("group");x.country=Visibility.country(c.optString("country"),x.id);return x;}
-    void resume(){if(destroyed)return;active=true;reload();handler.removeCallbacks(updateClock);handler.post(updateClock);}
-    void pause(){active=false;generation++;handler.removeCallbacks(updateClock);release();}
+    void resume(){resume(true,false);}
+    void resume(boolean auto,boolean full){if(destroyed)return;active=true;autoFull=full;handler.removeCallbacks(updateClock);handler.post(updateClock);screen.setResizeMode(CajuzPrefs.resize(activity));if(auto)reload();else{generation++;apply(null,null);}}
+    void cancelAutoFull(){autoFull=false;}
+    void pause(){active=false;autoFull=false;generation++;handler.removeCallbacks(updateClock);release();}
     void destroy(){destroyed=true;pause();reader.shutdownNow();}
     void reload(){reload(null);}
     void reload(String requested){
@@ -91,14 +93,14 @@ final class LivePreview extends LinearLayout {
         if(c==null){release();channel=null;name.setText("Seu último canal");programme.setText("Escolha um canal para começar.");status.setText("");action.setText("Escolher canal  ›");progress.setVisibility(GONE);return;}
         boolean same=channel!=null&&channel.key().equals(c.key())&&channel.url.equals(c.url)&&player!=null;
         channel=c;name.setText(c.name);action.setText("▶  Tela cheia");updateProgramme();
-        if(!same)start(c);
+        if(autoFull){autoFull=false;openChannel(c);return;}if(!same)start(c);
     }
     void updateProgramme(){long now=System.currentTimeMillis();if(channel==null)return;current=null;MainActivity.Programme next=null;for(MainActivity.Programme p:schedule){if(p.start<=now&&p.end>now)current=p;else if(p.start>now&&next==null)next=p;}String upcoming=next==null?"":"\nA seguir: "+new java.text.SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date(next.start))+" · "+next.title;if(current==null){programme.setText("Programação não disponível"+upcoming);progress.setVisibility(GONE);return;}programme.setText(current.title+upcoming);progress.setVisibility(VISIBLE);progress.setProgress((int)Math.max(0,Math.min(100,100L*(now-current.start)/Math.max(1,current.end-current.start))));}
     void start(MainActivity.Channel c){
         release();status.setText("Conectando…");
         DefaultHttpDataSource.Factory ds=new DefaultHttpDataSource.Factory().setUserAgent("CajuzTV/0.4").setAllowCrossProtocolRedirects(true);
         final ExoPlayer p=new ExoPlayer.Builder(activity).setMediaSourceFactory(new DefaultMediaSourceFactory(ds)).build();
-        player=p;screen.setPlayer(p);
+        player=p;screen.setResizeMode(CajuzPrefs.resize(activity));screen.setPlayer(p);p.setVolume(CajuzPrefs.yes(activity,"previewSound",true)?1f:0f);
         p.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
         p.setMediaItem(MediaItem.fromUri(c.url));
         p.addListener(new Player.Listener(){
@@ -107,6 +109,6 @@ final class LivePreview extends LinearLayout {
         });
         p.prepare();p.play();handler.postDelayed(()->{if(active&&player==p&&p.getPlaybackState()!=Player.STATE_READY)nextSource(p);},22000);
     }
-    void nextSource(ExoPlayer failed){handler.post(()->{if(!active||player!=failed)return;if(candidateIndex+1<candidates.size()){channel=candidates.get(++candidateIndex);current=null;schedule=Collections.emptyList();final MainActivity.Channel chosen=channel;reader.execute(()->{List<MainActivity.Programme> result=EpgStore.schedule(activity,chosen);handler.post(()->{if(active&&channel==chosen){schedule=result;updateProgramme();}});});updateProgramme();start(channel);status.setText("Tentando outra fonte…");}else{status.setText("Canal indisponível");action.setText("Escolher canal  ›");channel=null;release();}});}
+    void nextSource(ExoPlayer failed){handler.post(()->{if(!active||player!=failed)return;if(CajuzPrefs.failover(activity)&&candidateIndex+1<candidates.size()){channel=candidates.get(++candidateIndex);current=null;schedule=Collections.emptyList();final MainActivity.Channel chosen=channel;reader.execute(()->{List<MainActivity.Programme> result=EpgStore.schedule(activity,chosen);handler.post(()->{if(active&&channel==chosen){schedule=result;updateProgramme();}});});updateProgramme();start(channel);status.setText("Tentando outra fonte…");}else{status.setText("Canal indisponível");action.setText("Escolher canal  ›");channel=null;release();}});}
     void release(){if(player!=null){ExoPlayer p=player;player=null;screen.setPlayer(null);p.release();}}
 }

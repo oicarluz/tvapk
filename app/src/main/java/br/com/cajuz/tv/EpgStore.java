@@ -13,7 +13,7 @@ final class EpgStore {
   static String mapped(Context c,MainActivity.Channel ch){return c.getSharedPreferences("cajuz_epg",Context.MODE_PRIVATE).getString("map:"+ChannelIdentity.key(ch),ch.id);}
   static void map(Context c,MainActivity.Channel ch,String id){android.content.SharedPreferences.Editor e=c.getSharedPreferences("cajuz_epg",Context.MODE_PRIVATE).edit();if(id.isEmpty())e.remove("map:"+ChannelIdentity.key(ch));else e.putString("map:"+ChannelIdentity.key(ch),id);e.apply();}
   static File file(Context c,String id){return new File(c.getFilesDir(),"epg-"+id);}
-  static boolean stale(Context c,String id){File f=file(c,id);return !f.isFile()||System.currentTimeMillis()-f.lastModified()>TTL;}
+  static boolean stale(Context c,String id){File f=file(c,id);return !f.isFile()||System.currentTimeMillis()-f.lastModified()>CajuzPrefs.epgInterval(c);}
   static Map<String,ArrayList<MainActivity.Programme>> read(Context c,String id){try(InputStream in=new AtomicFile(file(c,id)).openRead()){return MainActivity.parseEpg(in,id);}catch(Exception e){return Collections.emptyMap();}}
   static synchronized Map<String,ArrayList<MainActivity.Programme>> replace(Context c,String id,InputStream raw)throws Exception{
     if(raw==null)throw new IOException("Sem arquivo");
