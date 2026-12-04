@@ -60,15 +60,15 @@ final class LivePreview extends LinearLayout {
             try{
                 android.util.AtomicFile f=new android.util.AtomicFile(new File(activity.getFilesDir(),"library.json"));
                 JSONObject root=new JSONObject(new String(f.readFully(),StandardCharsets.UTF_8));
-                Set<String> hidden=new HashSet<>();JSONArray hs=root.optJSONArray("hidden");if(hs!=null)for(int i=0;i<hs.length();i++)hidden.add(hs.getString(i));
+                Set<String> hidden=Visibility.readSet(root,"hidden"), groups=Visibility.readSet(root,"hiddenGroups"), countries=Visibility.readSet(root,"hiddenCountries");
                 JSONArray sources=root.getJSONArray("sources");
                 if(!last.isEmpty()&&!hidden.contains(last)){
                     for(int i=0;i<sources.length()&&found==null;i++){
                         JSONObject src=sources.getJSONObject(i);if(!src.optBoolean("enabled",true))continue;
                         JSONArray cs=src.optJSONArray("channels");if(cs==null)continue;
                         for(int j=0;j<cs.length();j++){
-                            JSONObject c=cs.getJSONObject(j);MainActivity.Channel x=new MainActivity.Channel();x.source=src.getString("id");x.name=c.optString("name");x.id=c.optString("id");x.logo=c.optString("logo");x.url=c.optString("url");x.group=c.optString("group");
-                            if(last.equals(x.key())&&MainActivity.http(x.url)){found=x;break;}
+                            JSONObject c=cs.getJSONObject(j);MainActivity.Channel x=new MainActivity.Channel();x.source=src.getString("id");x.name=c.optString("name");x.id=c.optString("id");x.logo=c.optString("logo");x.url=c.optString("url");x.group=c.optString("group");x.country=Visibility.country(c.optString("country"),x.id);
+                            if(last.equals(x.key())&&MainActivity.http(x.url)&&!Visibility.hidden(x,hidden,groups,countries)){found=x;break;}
                         }
                     }
                 }
