@@ -9,7 +9,7 @@ final class CajuzPrefs {
   static void set(Context c,String key,boolean value){prefs(c).edit().putBoolean(key,value).apply();}
   static String startup(Context c){return get(c,"startup","preview");}
   static String menu(Context c){return get(c,"menu","auto");}
-  static int accent(Context c){switch(get(c,"accent","red")){case "blue":return 0xff477fe0;case "green":return 0xff329b69;case "purple":return 0xff985ad7;default:return 0xfff34c29;}}
+  static int accent(Context c){switch(get(c,"accent","red")){case "blue":return 0xff477fe0;case "green":return 0xff329b69;case "purple":return 0xff985ad7;default:return 0xffF2A33A;}}
   static int resize(Context c){switch(get(c,"resize","fit")){case "zoom":return AspectRatioFrameLayout.RESIZE_MODE_ZOOM;case "fill":return AspectRatioFrameLayout.RESIZE_MODE_FILL;default:return AspectRatioFrameLayout.RESIZE_MODE_FIT;}}
   static long epgInterval(Context c){try{return Math.max(1,Math.min(24,Integer.parseInt(get(c,"epgHours","6"))))*3600000L;}catch(Exception e){return 21600000L;}}
   static boolean failover(Context c){return yes(c,"failover",true);}

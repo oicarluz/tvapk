@@ -40,13 +40,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Cajuz-TV-test-results-1.0.0-rc2
+          name: Cajuz-TV-test-results-1.1.0-rc1
           path: app/build/test-results/testDebugUnitTest/
       - name: Package homologation APK
         if: ${{ !inputs.signed }}
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Cajuz-TV-1.0.0-rc2-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Cajuz-TV-1.1.0-rc1-debug.apk
       - name: Build unsigned release
         if: ${{ inputs.signed }}
         run: gradle :app:assembleRelease --stacktrace
@@ -71,8 +71,8 @@ jobs:
           mkdir -p dist
           bt="$ANDROID_HOME/build-tools/35.0.0"
           "$bt/zipalign" -f -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk "$aligned"
-          "$bt/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out dist/Cajuz-TV-1.0.0-rc2-signed.apk "$aligned"
-          actual="$("$bt/apksigner" verify --print-certs dist/Cajuz-TV-1.0.0-rc2-signed.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+          "$bt/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out dist/Cajuz-TV-1.1.0-rc1-signed.apk "$aligned"
+          actual="$("$bt/apksigner" verify --print-certs dist/Cajuz-TV-1.1.0-rc1-signed.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
           expected="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr 'A-F' 'a-f')"
           test -n "$actual" && test "$actual" = "$expected" || { echo "::error::Signing certificate mismatch"; exit 1; }
       - name: Verify and checksum
@@ -84,6 +84,6 @@ jobs:
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: Cajuz-TV-1.0.0-rc2
+          name: Cajuz-TV-1.1.0-rc1
           path: dist/
           if-no-files-found: error
