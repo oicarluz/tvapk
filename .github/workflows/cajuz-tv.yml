@@ -3,17 +3,20 @@ on:
   push:
     branches: [cajuz-launcher]
   workflow_dispatch:
-    inputs:
-      signed:
-        description: 'Assinar com a chave permanente do Cajuz (requer secrets)'
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
+      - name: Require permanent signing configuration
+        env:
+          SIGNING_CONFIG: ${{ secrets.CAJUZ_TV_SIGNING_CONFIG }}
+        run: |
+          if [ -z "$SIGNING_CONFIG" ]; then
+            echo '::error::Configure repository secret CAJUZ_TV_SIGNING_CONFIG. Temporary signing is forbidden.'
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -38,10 +41,10 @@ jobs:
       - name: Regression tests and build
         run: |
           set -o pipefail
-          gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/cajuz-build.log" && exit 0
+          gradle :app:testDebugUnitTest :app:assembleRelease --stacktrace 2>&1 | tee "$RUNNER_TEMP/cajuz-build.log" && exit 0
           if grep -qiE 'status code 429|Too Many Requests|status code 503' "$RUNNER_TEMP/cajuz-build.log"; then
             sleep 8
-            gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
+            gradle :app:testDebugUnitTest :app:assembleRelease --stacktrace
           else
             exit 1
           fi
@@ -50,39 +53,41 @@ jobs:
         with:
           name: Cajuz-TV-test-results-1.1.1
           path: app/build/test-results/testDebugUnitTest/
-      - name: Package homologation APK
-        if: ${{ !inputs.signed }}
-        run: |
-          mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Cajuz-TV-1.1.1-debug.apk
-      - name: Build unsigned release
-        if: ${{ inputs.signed }}
-        run: gradle :app:assembleRelease --stacktrace
-      - name: Sign release with private repository secrets
-        if: ${{ inputs.signed }}
+      - name: Sign release with permanent Cajuz TV certificate
         env:
-          KEYSTORE_B64: ${{ secrets.CAJUZ_TV_KEYSTORE_B64 }}
-          KS_PASS: ${{ secrets.CAJUZ_TV_STORE_PASSWORD }}
-          KEY_PASS: ${{ secrets.CAJUZ_TV_KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.CAJUZ_TV_KEY_ALIAS }}
-          EXPECTED_CERT_SHA256: ${{ vars.CAJUZ_TV_CERT_SHA256 }}
+          SIGNING_CONFIG: ${{ secrets.CAJUZ_TV_SIGNING_CONFIG }}
+          EXPECTED_CERT_SHA256: a4c522737cdb7510f5dc38f9dcd7b460ae8119aa637425009458d9dac1093f38
         run: |
           set -euo pipefail
           umask 077
-          for var in KEYSTORE_B64 KS_PASS KEY_PASS KEY_ALIAS EXPECTED_CERT_SHA256; do
-            if [ -z "${!var}" ]; then echo "::error::Missing signing configuration: $var"; exit 1; fi
-          done
-          ks="$(mktemp "$RUNNER_TEMP/cajuz.XXXXXX")"
-          aligned="$(mktemp "$RUNNER_TEMP/aligned.XXXXXX")"
-          trap 'rm -f "$ks" "$aligned"' EXIT
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ks"
+          temp="$(mktemp -d "$RUNNER_TEMP/cajuz-sign.XXXXXX")"
+          trap 'rm -rf "$temp"' EXIT
+          python3 - "$temp" <<'PY'
+          import base64, json, os, pathlib, re, sys
+          try:
+              c = json.loads(os.environ["SIGNING_CONFIG"])
+              password = c["password"]
+              assert re.fullmatch(r"[a-f0-9]{64}", password)
+              assert c["alias"] == "cajuz-tv"
+              raw = base64.b64decode(c["keystore_b64"], validate=True)
+              assert 100 < len(raw) < 40000
+              folder = pathlib.Path(sys.argv[1])
+              (folder / "key.p12").write_bytes(raw)
+              (folder / "password").write_text(password)
+              print("::add-mask::" + password)
+              print("::add-mask::" + c["keystore_b64"])
+          except Exception:
+              sys.exit("Invalid private signing configuration")
+          PY
+          export KS_PASS="$(cat "$temp/password")"
+          unset SIGNING_CONFIG
           mkdir -p dist
           bt="$ANDROID_HOME/build-tools/35.0.0"
-          "$bt/zipalign" -f -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk "$aligned"
-          "$bt/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out dist/Cajuz-TV-1.1.1-signed.apk "$aligned"
+          "$bt/zipalign" -f -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk "$temp/aligned.apk"
+          "$bt/apksigner" sign --ks "$temp/key.p12" --ks-type PKCS12 --ks-key-alias cajuz-tv --ks-pass env:KS_PASS --key-pass env:KS_PASS --out dist/Cajuz-TV-1.1.1-signed.apk "$temp/aligned.apk"
           actual="$("$bt/apksigner" verify --print-certs dist/Cajuz-TV-1.1.1-signed.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
-          expected="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr 'A-F' 'a-f')"
-          test -n "$actual" && test "$actual" = "$expected" || { echo "::error::Signing certificate mismatch"; exit 1; }
+          test "$actual" = "$EXPECTED_CERT_SHA256" || { echo "::error::Signing certificate mismatch; APK will not be published"; exit 1; }
+          unset KS_PASS
       - name: Verify and checksum
         run: |
           set -e
@@ -92,6 +97,6 @@ jobs:
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: Cajuz-TV-1.1.1
+          name: Cajuz-TV-1.1.1-signed
           path: dist/
           if-no-files-found: error

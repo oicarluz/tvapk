@@ -52,3 +52,6 @@ Ocultação em lote com acesso direto da grade, busca, categoria e favoritos da 
 
 ## 1.1.1
 Home TV-first revisada com canvas proporcional a 720 unidades, cabeçalho sem caixas permanentes, hero real 16:9, nomes sem duplicação, fileiras compactas e miniatura a partir do conteúdo. Controle D-pad determinístico com estado de linha/item, memória por fileira e captura antes do remapeamento do upstream; PlayerView não participa do foco. Testes unitários de navegação incluídos; validação física necessária.
+
+## Assinatura permanente — obrigatória
+O CI não publica APKs com chaves de debug temporárias. Configure o repository secret `CAJUZ_TV_SIGNING_CONFIG` com o JSON privado fornecido ao responsável pelo projeto. Não coloque a chave ou senha no repositório. A impressão digital pública do certificado foi fixada no workflow: `a4c522737cdb7510f5dc38f9dcd7b460ae8119aa637425009458d9dac1093f38`. O CI valida a assinatura antes de publicar o APK release. Após migrar uma única vez de uma instalação de debug (backup, launcher original, desinstalação, instalação do APK assinado e restauração), versões futuras com o mesmo applicationId, versionCode crescente e certificado poderão ser instaladas como atualizações. Não regenere a chave.
