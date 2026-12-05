@@ -86,9 +86,9 @@ class HomePlayback(private val activity: Activity) {
         if(s==PlaybackPolicy.State.BUFFERING&&hasFrame){val task=Runnable{if(active&&state==PlaybackPolicy.State.BUFFERING)showBufferNotice=true};bufferingNotice=task;handler.postDelayed(task,1000)}
     }
     fun setImage(value:String){CajuzPrefs.set(activity,"resize",value);resizeMode=CajuzPrefs.resize(activity)}
-    fun sources():List<MainActivity.Channel> = alternatives.toList()
-    fun chooseSource(c:MainActivity.Channel?){val current=channel?:return;ChannelIdentity.prefer(activity,current,c);tune(current,true)}
-    fun programmes():List<MainActivity.Programme> = schedule.toList()
+    internal fun sources():List<MainActivity.Channel> = alternatives.toList()
+    internal fun chooseSource(c:MainActivity.Channel?){val current=channel?:return;ChannelIdentity.prefer(activity,current,c);tune(current,true)}
+    internal fun programmes():List<MainActivity.Programme> = schedule.toList()
     private fun currentMedia(p:ExoPlayer):Boolean=player===p&&active&&p.currentMediaItem?.mediaId==mediaSerial.toString()
     fun retry(){channel?.let{tune(it,true)}}
     fun tune(c:MainActivity.Channel,force:Boolean=false){

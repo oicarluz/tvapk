@@ -1,4 +1,4 @@
-name: Cajuz TV 1.4.0-alpha3 unified player private signing handoff
+name: Cajuz TV 1.4.0-alpha3 unified player corrected private signing handoff
 on:
   push:
     branches: [cajuz-launcher]
