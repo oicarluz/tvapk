@@ -46,7 +46,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
         menu=column();menu.setPadding(dp(15),dp(20),dp(12),dp(15));menu.setBackgroundColor(0xff101114);sideScroll.addView(menu);
         addView(sideScroll,new LayoutParams(dp(174),-1));
         scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);page=column();page.setPadding(dp(22),dp(20),dp(22),dp(22));scroll.addView(page);addView(scroll,new LayoutParams(0,-1,1));
-        live=new LivePreview(a);watchArt=new WatchArt(a,()->handler.post(()->{refreshArtwork();refreshTv();}));watchArt.setScale(0.65f);tvHome=new TvHomeView(a,this);addView(tvHome,new LayoutParams(-1,-1));rebuildMenu();render(false);recs.addListener(this);getViewTreeObserver().addOnGlobalFocusChangeListener(focusWatcher);
+        live=new LivePreview(a);watchArt=new WatchArt(a,()->handler.post(()->{refreshArtwork();refreshTv();}));watchArt.setScale(0.65f);tvHome=new TvHomeView(a,this);tvHome.setClipChildren(false);tvHome.setClipToPadding(false);addView(tvHome,new LayoutParams(-1,-1));rebuildMenu();render(false);recs.addListener(this);getViewTreeObserver().addOnGlobalFocusChangeListener(focusWatcher);
     }
     int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     LinearLayout column(){LinearLayout l=new LinearLayout(activity);l.setOrientation(VERTICAL);return l;}
@@ -154,7 +154,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             settingRow("Configurações do Android","",()->{try{activity.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));}catch(Exception e){toast("Configurações indisponíveis");}});break;
           case "Configurar pelo celular":settingRow("Iniciar sessão local","QR Code · 10 minutos",()->{if(phoneSetup!=null)phoneSetup.close();phoneSetup=new PhoneSetup(activity);phoneSetup.show();});hint("Celular e TV na mesma rede privada. Cada pedido exige aprovação na TV.");break;
           case "Backup e restauração":settingRow("Exportar ou restaurar backup","Arquivo local",()->iptv("Backup"));break;
-          case "Sobre o Cajuz TV":hint("Cajuz TV 1.3.0-alpha5 · favoritos e apps\nBase Free My TV · MIT\nPlayer Media3 / ExoPlayer");
+          case "Sobre o Cajuz TV":hint("Cajuz TV 1.3.0-beta1 · interface\nBase Free My TV · MIT\nPlayer Media3 / ExoPlayer");
             settingRow("Restaurar preferências visuais e de reprodução","Não altera listas e favoritos",()->new AlertDialog.Builder(activity).setTitle("Restaurar preferências do Cajuz?").setNegativeButton("Cancelar",null).setPositiveButton("Restaurar",(d,i)->{CajuzPrefs.prefs(activity).edit().clear().apply();rebuildMenu();applyMenuMode();render(true);}).show());break;
         }
     }

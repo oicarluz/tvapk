@@ -79,3 +79,7 @@ Zapping por foco após 400ms, cancelado em nova navegação, saída da fileira, 
 
 ## 1.3.0-alpha5 — etapa 5/7
 Favoritos com ordem persistente por identidade, incluindo canais ocultos; menu OK longo para mover à esquerda/direita, remover favorito, ocultar individualmente, ocultar em lote. Mutações atômicas no leitor da biblioteca. Banners Leanback de atividade com fallback ao banner do app e ícone/nome; indicadores de canal ao vivo. Cards Adicionar, Fixar app e Todos os apps no fim das fileiras. Broadcasts de pacote adicionados/removidos/substituídos/alterados atualizam os cards e invalidam banners, removendo pins desinstalados (não durante atualização). Preferências de ordem de favoritos incluídas no backup. Testes unitários de ordenação. Layout, dimensões e modularização final na etapa 6.
+
+
+## 1.3.0-beta1 — etapa 6/7
+Home modular: HomeScreen, HeroPlayer, NowPlayingPanel, ChannelRow, PinnedAppsRow, HomeRail, FocusCard e LauncherToolbar. TvHomeView mantém o estado/navegação. HomeLayout calcula a área segura de 5%, proporção 16:9, dimensões idênticas de ambas as fileiras e espaço de foco (1,06x, 2dp branco, 180ms). Player em TextureView único com clip nativo; transição de 220ms. Textos a partir de 20sp; painel EPG com sinopse, próximo programa e indicação contextual; sem duplicação de programação sobre vídeo da Home. Temas claro/escuro preservados, iluminação mais discreta. Testes unitários de geometria; validar visual e recorte na TV real, respeitando o modo FIT em transmissões não 16:9.
