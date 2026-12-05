@@ -79,6 +79,37 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
             notice(c,"Cajuz TV selecionado. O launcher original continua ativado.");
             homeAfter(adb);
         } catch(Exception e) { done(c,"Não foi possível selecionar o Cajuz TV: "+e.getMessage()); }''')
+        # A new installation only changes HOME back. The explicit legacy recovery path retains
+        # its existing restoration logic if older builds have recorded changes.
+        t=t.replace("private static void applyOriginal(Context c) {",'''private static void applyOriginal(Context c) {
+        JSONObject s=state(c);
+        try (Adb adb=connect(c,s)) {
+            Set<String> old=new HashSet<>(stringList(s,"disabled"));
+            old.addAll(recorded(adb));
+            old.retainAll(packages(adb,"-d"));
+            old.removeAll(stringList(s,"keptOff"));
+            if (!old.isEmpty() || !originalDream(s).isEmpty() || s.has("originalScreensaver")) {
+                // Previous build made broader changes: recover only on explicit Original request.
+            } else {
+                String prior=originalHome(s);
+                if (prior.isEmpty() || prior.startsWith(PKG+"/")) prior=stockHome(adb);
+                if (prior==null || prior.isEmpty() || prior.startsWith(PKG+"/")) throw new IOException("Use a seleção de launcher do Android; original não identificado.");
+                String enabledHomes=adb.shell("cmd package query-activities --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME");
+                if (!enabledHomes.contains(prior)) throw new IOException("O launcher original não está ativado. Ative-o nas configurações do Android.");
+                check(adb.shell("cmd package set-home-activity "+prior),"Success","Android recusou restaurar o launcher original");
+                s=state(c);
+                s.put("mode",ORIGINAL).put("homeReverted",false);
+                save(c,s);
+                done(c,null);
+                notice(c,"Launcher original restaurado.");
+                homeAfter(adb);
+                return;
+            }
+        } catch(Exception e) { done(c,"Não foi possível restaurar: "+e.getMessage()); return; }
+        applyOriginalLegacy(c);
+    }
+
+    private static void applyOriginalLegacy(Context c) {''',1)
         t=replace_method(t,"static void verifyNow(Context app) {",'''        // No boot-time package changes or forced takeover. Android retains the user's HOME choice.
         JSONObject s=state(app);
         s.remove("busy");

@@ -26,15 +26,13 @@ final class SafeLauncher {
     }
     static void choose(Activity a){
         new AlertDialog.Builder(a).setTitle(isDefault(a)?"Cajuz TV é o launcher padrão":"Aplicativo inicial")
-          .setMessage("Escolha o launcher nas configurações do Android. O Cajuz não desativa o launcher original. Se a TV não oferecer essa opção, use o modo ADB seguro apenas após autorizar a depuração.")
           .setItems(new String[]{"Selecionar no Android","Selecionar Cajuz via ADB","Restaurar launcher original / recuperação anterior"},(dialog,i)->{
               if(i==0)openHomeSettings(a);
               else if(i==1)new AlertDialog.Builder(a).setTitle("Selecionar Cajuz TV via ADB?")
                   .setMessage("Apenas a preferência HOME será modificada. Se o launcher original não estiver disponível ou houver pacotes desativados por uma versão anterior, a ativação será recusada.")
                   .setNegativeButton("Cancelar",null).setPositiveButton("Continuar",(dd,j)->{HomeMode.request(a,HomeMode.FREE);Toast.makeText(a,"Solicitação iniciada. Autorize a depuração se a TV solicitar.",Toast.LENGTH_LONG).show();}).show();
               else new AlertDialog.Builder(a).setTitle("Voltar ao launcher original")
-                  .setMessage("Use a seleção do Android para instalações novas. Se uma versão anterior desativou aplicativos, a recuperação legada pode reativá-los com ADB. Nenhuma lista IPTV será excluída.")
-                  .setItems(new String[]{"Selecionar no Android","Recuperar alterações antigas via ADB"},(dd,j)->{if(j==0)openHomeSettings(a);else{HomeMode.request(a,HomeMode.ORIGINAL);Toast.makeText(a,"Recuperação solicitada. Confira o launcher após concluir.",Toast.LENGTH_LONG).show();}}).setNegativeButton("Cancelar",null).show();
+                  .setItems(new String[]{"Selecionar no Android","Restaurar via ADB"},(dd,j)->{if(j==0)openHomeSettings(a);else new AlertDialog.Builder(a).setTitle("Restaurar launcher original via ADB?").setMessage("A seleção HOME será restaurada. Se uma versão anterior desativou aplicativos, o fluxo legado poderá reativá-los. Listas e favoritos não serão excluídos.").setNegativeButton("Cancelar",null).setPositiveButton("Restaurar",(q,k)->{HomeMode.request(a,HomeMode.ORIGINAL);Toast.makeText(a,"Recuperação solicitada. Confira o launcher após concluir.",Toast.LENGTH_LONG).show();}).show();}).setNegativeButton("Cancelar",null).show();
           }).setNegativeButton("Fechar",null).show();
     }
     static void network(Activity a){
