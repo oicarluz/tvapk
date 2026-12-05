@@ -3,11 +3,14 @@
 import pathlib, shutil, subprocess, sys, xml.etree.ElementTree as ET
 
 def replace_method(text, signature, body):
-    # Pinned upstream uses four-space indentation for top-level method endings.
+    # Match the method's own indentation, including nested SettingsView methods.
     start=text.index(signature)
-    end=text.index('\n    }',start)+len('\n    }')
-    assert text[start:end].startswith(signature)
-    return text[:start]+signature+'\n'+body+'\n    }'+text[end:]
+    line_start=text.rfind('\n',0,start)+1
+    indent=text[line_start:start]
+    assert not indent.strip(), "Expected a method declaration"
+    close='\n'+indent+'}'
+    end=text.index(close,start)+len(close)
+    return text[:start]+signature+'\n'+body+close+text[end:]
 root=pathlib.Path(__file__).resolve().parents[1]
 up=pathlib.Path(sys.argv[1]).resolve()
 old="io.freemytv"
@@ -125,7 +128,7 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
             assert a in t, "Native settings anchor changed: "+a[:90]
             t=t.replace(a,b,1)
         native("PICK_FROM = 9, WATCH_APPS = 10;", "PICK_FROM = 9, WATCH_APPS = 10, CAJUZ_IPTV = 11;")
-        native("case MAIN: return 9;", "case MAIN: return 10;\n                case CAJUZ_IPTV: return 7;")
+        native("case MAIN: return 9;", "case MAIN: return 10;\n                case CAJUZ_IPTV: return 9;")
         native('Ui.tr("Sleep Timer"), Ui.tr("TV Settings")};','Ui.tr("Sleep Timer"), Ui.tr("TV Settings"), "IPTV"};')
         native('Ui.tr("Remote Buttons"), Ui.tr("Sleep Timer"), Ui.tr("TV Settings")};','Ui.tr("Remote Buttons"), Ui.tr("Sleep Timer"), Ui.tr("TV Settings"), "IPTV"};')
         native('String[] values = {working ? "" : mode, Ui.tr("Preview"), "", "", "", "", "", "", ""};','String[] values = {working ? "" : mode, Ui.tr("Preview"), "", "", "", "", "", "", "", ""};')
@@ -133,12 +136,12 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         native('case HOME_CHOICE: {','case CAJUZ_IPTV: return iptvLabels()[row]+", "+iptvValues()[row];\n                case HOME_CHOICE: {')
         native('if (screen == MAIN) drawMain(c, seconds);','if (screen == CAJUZ_IPTV) drawIptv(c); else if (screen == MAIN) drawMain(c, seconds);')
         native('        private void drawMain(Canvas c, float seconds) {','''        private String[] iptvLabels() {
-            return new String[]{"Listas IPTV","Gerenciar canais","Favoritos","Guia de programação","Som na Home","Trocar fonte ao falhar","Backup IPTV"};
+            return new String[]{"Listas IPTV","Gerenciar canais","Favoritos","Guia de programação","Som na Home","Trocar fonte ao falhar","Proporção da imagem","Atualização EPG","Backup IPTV"};
         }
 
         private String[] iptvValues() {
             Context c=getContext();
-            return new String[]{"","","","",CajuzPrefs.yes(c,"previewSound",false)?"Ligado":"Desligado",CajuzPrefs.failover(c)?"Ligado":"Desligado",""};
+            return new String[]{"","","","",CajuzPrefs.yes(c,"previewSound",false)?"Ligado":"Desligado",CajuzPrefs.failover(c)?"Ligado":"Desligado",CajuzPrefs.get(c,"resize","fit").equals("zoom")?"Zoom":CajuzPrefs.get(c,"resize","fit").equals("fill")?"Esticar":"Original",CajuzPrefs.get(c,"epgHours","6")+" h",""};
         }
 
         private void drawIptv(Canvas c) {
@@ -166,8 +169,10 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
             Context c=getContext();
             if(focus==4)CajuzPrefs.set(c,"previewSound",!CajuzPrefs.yes(c,"previewSound",false));
             else if(focus==5)CajuzPrefs.set(c,"failover",!CajuzPrefs.failover(c));
+            else if(focus==6){String v=CajuzPrefs.get(c,"resize","fit");CajuzPrefs.set(c,"resize",v.equals("fit")?"zoom":v.equals("zoom")?"fill":"fit");}
+            else if(focus==7){String v=CajuzPrefs.get(c,"epgHours","6");CajuzPrefs.set(c,"epgHours",v.equals("3")?"6":v.equals("6")?"12":v.equals("12")?"24":"3");}
             else {
-                String[] tabs={"Listas","Visibilidade","Favoritos","Guia","","","Backup"};
+                String[] tabs={"Listas","Visibilidade","Favoritos","Guia","","","","","Backup"};
                 activity.startActivity(new Intent(activity,MainActivity.class).putExtra("cajuz_tab",tabs[focus]));
             }
             invalidate();spoken.focusMoved();

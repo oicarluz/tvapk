@@ -1,4 +1,4 @@
-name: Cajuz TV 1.4.0-alpha1 native settings private signing handoff
+name: Cajuz TV 1.4.0-alpha1 native settings corrected private signing handoff
 on:
   push:
     branches: [cajuz-launcher]
