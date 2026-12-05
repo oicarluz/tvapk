@@ -43,7 +43,7 @@ import java.util.*
 import java.util.concurrent.Executors
 
 
-@Composable internal fun HomeRail(title:String,entries:List<HomeTile>,tileW:Dp,tileH:Dp,focused:Boolean,currentItem:String,content:@Composable BoxScope.(HomeTile,Boolean)->Unit){
+@Composable internal fun HomeRail(title:String,entries:List<HomeTile>,tileW:Dp,tileH:Dp,focused:Boolean,currentItem:String,platter:Boolean=false,content:@Composable BoxScope.(HomeTile,Boolean)->Unit){
     val listState=rememberLazyListState()
     val activeIndex=entries.indexOfFirst{it.id==currentItem}
     LaunchedEffect(focused,activeIndex,entries.size){
@@ -55,7 +55,7 @@ import java.util.concurrent.Executors
     Column(Modifier.fillMaxWidth()){
         Box(Modifier.fillMaxWidth().height(HomeLayout.RAIL_TITLE.dp),contentAlignment=Alignment.CenterStart){Label(title,size=TvTokens.sectionSize,weight=FontWeight.SemiBold)}
         Spacer(Modifier.height(HomeLayout.RAIL_TITLE_GAP.dp))
-        LazyRow(state=listState,horizontalArrangement=Arrangement.spacedBy(TvTokens.gap),contentPadding=PaddingValues(horizontal=HomeLayout.RAIL_PAD.dp,vertical=HomeLayout.RAIL_PAD.dp),userScrollEnabled=false){
+        LazyRow(modifier=if(platter)Modifier.fillMaxWidth().nativeGlass(22.dp,platter=true) else Modifier.fillMaxWidth(),state=listState,horizontalArrangement=Arrangement.spacedBy(TvTokens.gap),contentPadding=PaddingValues(horizontal=HomeLayout.RAIL_PAD.dp,vertical=HomeLayout.RAIL_PAD.dp),userScrollEnabled=false){
             items(entries,key={it.id}){tile->
                 val selected=focused&&tile.id==currentItem
                 FocusCard(Modifier.width(tileW).height(tileH),selected){content(tile,selected)}

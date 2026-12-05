@@ -48,7 +48,10 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private val playback=HomePlayback(activity)
     private var all by mutableStateOf<List<MainActivity.Channel>>(emptyList())
     private var favorites by mutableStateOf<List<MainActivity.Channel>>(emptyList())
-    private var pins by mutableStateOf<List<String>>(emptyList())
+    private var shelf by mutableStateOf<List<HomeApps.Item>>(emptyList())
+    private var nativeTop by mutableStateOf<List<HomeApps.Item>>(emptyList())
+    private val shelfReader=Executors.newSingleThreadExecutor()
+    private var shelfGeneration=0
     private var appRevision by mutableIntStateOf(0)
     private var light by mutableStateOf(CajuzTheme.isLight(activity))
     private var homeActive=false
@@ -71,12 +74,22 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     fun refreshApps(pkg:String?){
         if(dead)return
         if(pkg!=null)imgCache.remove("app:"+pkg) else for(key in imgCache.snapshot().keys)if(key.startsWith("app:"))imgCache.remove(key)
-        pins=HomeApps.shelfPackages(activity).filter{it!=activity.packageName&&HomeApps.launchIntent(activity.packageManager,it)!=null}.distinct();appRevision++;syncNavigation();navRevision++
+        val generation=++shelfGeneration
+        shelfReader.execute{
+            val apps=runCatching{HomeApps.shelf(activity,true)}.getOrDefault(emptyList())
+            val top=runCatching{HomeApps.topButtons(activity)}.getOrDefault(emptyList())
+            remoteHandler.post{
+                if(dead||generation!=shelfGeneration)return@post
+                shelf=apps.filter{it.pkg!=activity.packageName}
+                nativeTop=top.filter{it.kind!=HomeApps.RECENTS}
+                appRevision++;syncNavigation();navRevision++
+            }
+        }
     }
     fun beginLibraryLoad(){libraryLoaded=false;playback.libraryLoading()}
     fun resume(){if(dead)return;homeActive=true;pressedKey=0;playback.resume();light=CajuzTheme.isLight(activity);ensureChannel()}
     fun pause(){homeActive=false;pressedKey=0;cancelFocusTune();clearNumber();remoteHandler.removeCallbacksAndMessages(null);numberFeedback="";playback.pause()}
-    fun destroy(){dead=true;pause();playback.destroy();compose.disposeComposition();imgCache.evictAll()}
+    fun destroy(){dead=true;pause();shelfReader.shutdownNow();playback.destroy();compose.disposeComposition();imgCache.evictAll()}
     fun returnTop(){resetNavigation()}
     fun resetForHome(){pressedKey=0;cancelFocusTune();clearNumber();if(playback.full)playback.leaveFull(all);resetNavigation();ensureChannel()}
     private val navigation=HomeNavigation()
@@ -93,12 +106,21 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private var pressedRow=""
     private var pressedItem=""
     private fun tiles(row:String):List<HomeTile> = when(row){
-        "header"->listOf(HomeTile("search","Buscar canais",{owner.iptv("Buscar")}),HomeTile("inputs","Entradas HDMI",{owner.showInputs()}),HomeTile("network","Rede",{SafeLauncher.network(activity)}),HomeTile("theme","Alternar tema",{toggleTheme()}),HomeTile("settings","Configurações",{owner.tvSettings()}))
+        "header"->listOf(HomeTile("search","Buscar canais",{owner.iptv("Buscar")}),HomeTile("network","Rede",{SafeLauncher.network(activity)},symbol="wifi"))+
+            nativeTop.map{item->HomeTile("top:"+item.key,item.label,{when(item.kind){
+                HomeApps.INPUTS->owner.showInputs()
+                HomeApps.SETTINGS->owner.tvSettings()
+                else->if(!HomeApps.open(activity,item,null))owner.toast("Entrada ou aplicativo indisponível")
+            }},nativeItem=item,symbol=item.symbol)}+
+            (if(nativeTop.none{it.kind==HomeApps.SETTINGS})listOf(HomeTile("settings","Configurações",{owner.tvSettings()},symbol="settings"))else emptyList())
         "hero"->listOf(HomeTile("player","TV ao vivo",::openPlayer,{owner.iptv("Ao vivo")}))
         "favorites"->
             favorites.distinctBy{ChannelIdentity.key(it)}.map{c->HomeTile("fav:"+ChannelIdentity.key(c),c.name,{openFavorite(c)},{favoriteOptions(c)},channel=c)}+
             listOf(HomeTile("fav-add","Adicionar",{owner.iptv("Ao vivo")},{owner.tvBulkFavorites()}))
-        "apps"->pins.distinct().map{pkg->HomeTile("app:"+pkg,appLabel(pkg),{owner.openPackage(pkg)},{owner.pinMenu(pkg)},pkg=pkg)}+listOf(HomeTile("app-add","Fixar app",{owner.tvPin()}),HomeTile("app-all","Todos os apps",{owner.showAllApps()}))
+        "apps"->shelf.distinctBy{it.pkg?:it.key}.map{item->
+            val id=item.pkg?:item.key
+            HomeTile("app:"+id,item.label,{if(!HomeApps.open(activity,item,null))owner.toast("Não foi possível abrir")},{owner.openNativeShelf()},pkg=item.pkg,nativeItem=item)
+        }+listOf(HomeTile("app-add","Fixar app",{owner.openNativeShelf()}),HomeTile("app-all","Todos os apps",{owner.showAllApps()}))
         else->emptyList()
     }
     private fun toggleTheme(){CajuzTheme.toggle(activity);light=CajuzTheme.isLight(activity)}
@@ -288,6 +310,6 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         val revision=navRevision
         val currentRow=remember(revision){navigation.row}
         val currentItem=remember(revision){navigation.item}
-        HomeScreen(activity,light,playback,currentRow,currentItem,tiles("favorites"),tiles("apps"),appRevision,digits,numberFeedback,::channelNumber,{url,mod->RemoteImage(url,mod)},::appBanner)
+        HomeScreen(activity,light,playback,currentRow,currentItem,tiles("favorites"),tiles("apps"),tiles("header"),appRevision,digits,numberFeedback,::channelNumber,{url,mod->RemoteImage(url,mod)},::appBanner)
     }
 }

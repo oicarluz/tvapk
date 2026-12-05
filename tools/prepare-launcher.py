@@ -121,6 +121,11 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         t=replace_method(t,"static void powerOnNow(Context app) {",'''        // No forced HOME launch from a background job.''')
         # Ensure a future upstream change cannot silently reintroduce package-disabling shell calls.
         assert 'adb.shell("pm disable-user' not in t, "Destructive package toggle remains"
+    if p.name=="HomeView.java":
+        # Expose the existing native shelf brand treatments without copying a second table.
+        anchor="    private static final Map<String, int[]> TILE_STYLE = new HashMap<>();"
+        assert anchor in t
+        t=t.replace(anchor,anchor+"\n    static int[] cajuzTileStyle(String key) { return TILE_STYLE.get(key); }",1)
     if p.name=="SettingsActivity.java":
         # Extend the original Canvas settings view, including keyboard and TalkBack paths.
         def native(a,b):
@@ -182,6 +187,9 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         native('if (tellWhy()) return;\n            if (screen == HOME_CHOICE)', 'if (tellWhy()) return;\n            if (screen == CAJUZ_IPTV) {activateIptv();return;}\n            if (screen == HOME_CHOICE)')
         native('            } else if (focus == 7) {\n                pickScroll = 0;\n                screen = POWER;\n                focus = 0;\n            } else {','            } else if (focus == 7) {\n                pickScroll = 0;\n                screen = POWER;\n                focus = 0;\n            } else if (focus == 9) {\n                screen = CAJUZ_IPTV;focus = 0;pickScroll = 0;\n            } else {')
         native('screen == REMOTE_KEYS ? 6 : screen == POWER ? 7 : 0;', 'screen == REMOTE_KEYS ? 6 : screen == POWER ? 7 : screen == CAJUZ_IPTV ? 9 : 0;')
+        # Open the existing shelf editor directly from the IPTV home.
+        native("        setContentView(view);\n    }","        setContentView(view);\n        if (getIntent().getBooleanExtra(\"cajuz_shelf\",false)) view.openShelfEditor(false);\n    }")
+        native("return i == 0 ? Capabilities.NEED_SWITCH : i == 1 ? Capabilities.NEED_SCREENSAVER","return i == 0 ? null : i == 1 ? Capabilities.NEED_SCREENSAVER")
         # The original comparison and recommendation status are not relevant to this fork.
         native('            y = drawComparison(c, y);\n            y = drawRecs(c, y + 26 * k);\n            drawNotices(c, y + 40 * k);','            drawNotices(c, y + 24 * k);')
         native('            } else if (focus == 0) {\n                if (busy()) return;\n                screen = HOME_CHOICE;\n                focus = freeActive() ? 0 : 1;\n                homeTaken = freeActive() && HomeMode.homeIsTheirs(getContext());','            } else if (focus == 0) {\n                if (busy()) return;\n                SafeLauncher.choose(activity);')

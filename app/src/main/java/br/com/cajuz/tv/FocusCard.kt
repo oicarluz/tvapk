@@ -55,6 +55,6 @@ import java.util.concurrent.Executors
         val shape=RoundedCornerShape(if(utility)22.dp else TvTokens.radius)
         val scale by animateFloatAsState(if(selected&&!utility)TvTokens.focusScale else 1f,tween(TvTokens.focusMs),label="focus")
         Box(modifier.zIndex(if(selected)1f else 0f).graphicsLayer{scaleX=scale;scaleY=scale}.clip(shape)
-            .background(Brush.verticalGradient(listOf(p.glassTop,p.glassBottom)))
+            .nativeGlass(if(utility)22.dp else TvTokens.radius,selected)
             .border(if(selected)2.dp else 1.dp,if(selected)p.focus else p.edge,shape),content=content)
     }

@@ -45,17 +45,18 @@ import java.util.concurrent.Executors
 
 @Composable internal fun HomeScreen(
     activity:Activity,light:Boolean,playback:HomePlayback,currentRow:String,currentItem:String,
-    favorites:List<HomeTile>,apps:List<HomeTile>,appRevision:Int,digits:String,numberFeedback:String,
+    favorites:List<HomeTile>,apps:List<HomeTile>,header:List<HomeTile>,appRevision:Int,digits:String,numberFeedback:String,
     channelNumber:(MainActivity.Channel?)->String,logo:@Composable (String,Modifier)->Unit,banner:(String)->Bitmap?
 ){
     val palette=if(light)GlassPalette.Light else GlassPalette.Dark
+    val nativeScene=remember{NativeGlassScene()}
     BoxWithConstraints(Modifier.fillMaxSize().background(palette.base)){
         val density=LocalDensity.current
         val scale=(maxHeight.value/720f).coerceAtLeast(.1f)
-        CompositionLocalProvider(LocalDensity provides Density(density.density*scale,1f),LocalGlass provides palette){
+        CompositionLocalProvider(LocalDensity provides Density(density.density*scale,1f),LocalGlass provides palette,LocalNativeGlass provides nativeScene){
             BoxWithConstraints(Modifier.fillMaxSize().background(palette.base)){
                 Canvas(Modifier.fillMaxSize()){
-                    drawRect(Brush.radialGradient(listOf(palette.halo,Color.Transparent),center=Offset(size.width*.91f,size.height*.10f),radius=size.width*.75f))
+                    if(!playback.full)nativeScene.prepare(size.width.toInt(),size.height.toInt(),light)
                 }
                 val g=HomeLayout.calculate(maxWidth.value,maxHeight.value)
                 val targetW=if(playback.full)maxWidth else g.heroW.dp
@@ -68,7 +69,7 @@ import java.util.concurrent.Executors
                 val videoY by animateDpAsState(targetY,tween(TvTokens.transitionMs),label="video-y")
                 if(!playback.full){
                     Column(Modifier.fillMaxSize().padding(horizontal=g.x.dp,vertical=g.y.dp)){
-                        LauncherToolbar(currentRow,currentItem)
+                        LauncherToolbar(activity,header,currentRow,currentItem)
                         Spacer(Modifier.height(HomeLayout.HEADER_GAP.dp))
                         Row(Modifier.fillMaxWidth().height(g.heroH.dp),horizontalArrangement=Arrangement.spacedBy(HomeLayout.PANEL_GAP.dp)){
                             Spacer(Modifier.width(g.heroW.dp).fillMaxHeight())

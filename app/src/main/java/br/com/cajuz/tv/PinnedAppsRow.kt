@@ -45,15 +45,28 @@ import java.util.concurrent.Executors
 
 @Composable internal fun PinnedAppsRow(entries:List<HomeTile>,tileW:Dp,tileH:Dp,focused:Boolean,currentItem:String,revision:Int,banner:(String)->Bitmap?){
     val p=LocalGlass.current
-    HomeRail("Apps fixados",entries,tileW,tileH,focused,currentItem){tile,selected->
+    HomeRail("Apps fixados",entries,tileW,tileH,focused,currentItem,platter=true){tile,selected->
+        val item=tile.nativeItem
         val pkg=tile.pkg
-        if(pkg==null)UtilityCard(tile)
+        if(item==null&&pkg==null)UtilityCard(tile)
         else{
-            val bitmap=remember(pkg,revision){banner(pkg)}
-            if(bitmap!=null&&bitmap.width!=bitmap.height)Image(bitmap.asImageBitmap(),tile.title,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
-            else Column(Modifier.fillMaxSize().padding(6.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                if(bitmap!=null)Image(bitmap.asImageBitmap(),null,Modifier.weight(1f).fillMaxWidth(),contentScale=ContentScale.Fit)
-                Label(tile.title,size=20.sp,lines=1)
+            // Artwork, branding and input cards come from the native shelf.
+            val logo=item?.logo
+            val style=item?.let{HomeView.cajuzTileStyle(it.key)}
+            val art=item?.tile
+            if(logo!=null){
+                val colors=if(style!=null)listOf(Color(style[0]),Color(style[1])) else listOf(Color(0xFF161618),Color(0xFF161618))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colors)),contentAlignment=Alignment.Center){
+                    Image(logo.asImageBitmap(),tile.title,Modifier.fillMaxWidth(.76f).fillMaxHeight(.58f),
+                        contentScale=ContentScale.Fit,colorFilter=if(style!=null&&style[2]==1)ColorFilter.tint(Color.White)else null)
+                }
+            }else{
+                val bitmap=art?:remember(pkg,revision){pkg?.let{banner(it)}}
+                if(bitmap!=null&&bitmap.width!=bitmap.height)Image(bitmap.asImageBitmap(),tile.title,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+                else Column(Modifier.fillMaxSize().padding(6.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                    if(bitmap!=null)Image(bitmap.asImageBitmap(),null,Modifier.weight(1f).fillMaxWidth(),contentScale=ContentScale.Fit)
+                    Label(tile.title,size=20.sp,lines=1)
+                }
             }
             if(selected)Box(Modifier.matchParentSize().border(2.dp,p.focus,RoundedCornerShape(TvTokens.radius)))
         }
