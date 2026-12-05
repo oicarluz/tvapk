@@ -53,7 +53,7 @@ final class LivePreview extends LinearLayout {
     void open(){openChannel(channel);}
     void openChannel(MainActivity.Channel c){Intent i=new Intent(activity,MainActivity.class).putExtra("cajuz_tab","Ao vivo");if(c!=null)i.putExtra("cajuz_channel",ChannelIdentity.key(c));pause();activity.startActivity(i);}
     void tune(MainActivity.Channel c){if(destroyed)return;autoFull=false;active=true;reload(ChannelIdentity.key(c));}
-    static MainActivity.Channel decode(JSONObject src,JSONObject c)throws JSONException{MainActivity.Channel x=new MainActivity.Channel();x.source=src.getString("id");x.name=c.optString("name");x.id=c.optString("id");x.logo=c.optString("logo");x.url=c.optString("url");x.group=c.optString("group");x.country=Visibility.country(c.optString("country"),x.id);return x;}
+    static MainActivity.Channel decode(JSONObject src,JSONObject c)throws JSONException{MainActivity.Channel x=new MainActivity.Channel();x.source=src.getString("id");x.name=c.optString("name");x.id=c.optString("id");x.logo=c.optString("logo");x.url=c.optString("url");x.group=c.optString("group");x.country=Visibility.country(c.optString("country"),x.id);x.number=ChannelNumbers.parse(c.optString("number"));return x;}
     void resume(){resume(true,false);}
     void resume(boolean auto,boolean full){if(destroyed)return;active=true;autoFull=full;handler.removeCallbacks(updateClock);handler.post(updateClock);screen.setResizeMode(CajuzPrefs.resize(activity));if(auto)reload();else{generation++;apply(null,null);}}
     void cancelAutoFull(){autoFull=false;}

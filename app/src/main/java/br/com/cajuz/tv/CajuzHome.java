@@ -134,7 +134,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             settingToggle("Som na prévia da Home","previewSound",false);settingToggle("Trocar fonte quando falhar","failover",true);
             settingChoice("Proporção da imagem","resize","fit",new String[]{"fit","zoom","fill"},new String[]{"Original","Preencher com corte","Esticar"});break;
           case "Guia de programação":
-            settingChoice("Intervalo de atualização ao abrir IPTV","epgHours","6",new String[]{"3","6","12","24"},new String[]{"3 horas","6 horas","12 horas","24 horas"});
+            settingChoice("Intervalo de atualização do guia","epgHours","6",new String[]{"3","6","12","24"},new String[]{"3 horas","6 horas","12 horas","24 horas"});
             settingRow("Fontes XMLTV","Configurar ou atualizar",()->iptv("Listas"));settingRow("Abrir guia","",()->iptv("Guia"));break;
           case "Filmes e séries":
             settingRow("Integrações e serviços","TMDB, Watchmode, Trakt e Plex",this::settings);
@@ -148,7 +148,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             settingRow("Configurações do Android","",()->{try{activity.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));}catch(Exception e){toast("Configurações indisponíveis");}});break;
           case "Configurar pelo celular":settingRow("Iniciar sessão local","QR Code · 10 minutos",()->{if(phoneSetup!=null)phoneSetup.close();phoneSetup=new PhoneSetup(activity);phoneSetup.show();});hint("Celular e TV na mesma rede privada. Cada pedido exige aprovação na TV.");break;
           case "Backup e restauração":settingRow("Exportar ou restaurar backup","Arquivo local",()->iptv("Backup"));break;
-          case "Sobre o Cajuz TV":hint("Cajuz TV 1.3.0-alpha2 · reprodução\nBase Free My TV · MIT\nPlayer Media3 / ExoPlayer");
+          case "Sobre o Cajuz TV":hint("Cajuz TV 1.3.0-alpha3 · canais e EPG\nBase Free My TV · MIT\nPlayer Media3 / ExoPlayer");
             settingRow("Restaurar preferências visuais e de reprodução","Não altera listas e favoritos",()->new AlertDialog.Builder(activity).setTitle("Restaurar preferências do Cajuz?").setNegativeButton("Cancelar",null).setPositiveButton("Restaurar",(d,i)->{CajuzPrefs.prefs(activity).edit().clear().apply();rebuildMenu();applyMenuMode();render(true);}).show());break;
         }
     }
@@ -160,22 +160,23 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
         channelLibraryReady=false;if(tvHome!=null)tvHome.beginLibraryLoad();
         final int gen=++channelGeneration;
         channelReader.execute(()->{
-            ArrayList<MainActivity.Channel> list=new ArrayList<>(), fav=new ArrayList<>();
+            ArrayList<MainActivity.Channel> list=new ArrayList<>(), fav=new ArrayList<>(), numbered=new ArrayList<>();
             try{
                 android.util.AtomicFile f=new android.util.AtomicFile(new java.io.File(activity.getFilesDir(),"library.json"));
                 org.json.JSONObject root=new org.json.JSONObject(new String(f.readFully(),java.nio.charset.StandardCharsets.UTF_8));
                 Set<String> hidden=Visibility.readSet(root,"hidden"),groups=Visibility.readSet(root,"hiddenGroups"),countries=Visibility.readSet(root,"hiddenCountries"),favorites=Visibility.readSet(root,"favorites");
                 org.json.JSONArray sources=root.optJSONArray("sources");
                 if(sources!=null)for(int i=0;i<sources.length();i++){
-                    org.json.JSONObject src=sources.getJSONObject(i);if(!src.optBoolean("enabled",true))continue;
+                    org.json.JSONObject src=sources.getJSONObject(i);boolean enabled=src.optBoolean("enabled",true);
                     org.json.JSONArray cs=src.optJSONArray("channels");if(cs==null)continue;
                     for(int j=0;j<cs.length();j++){
-                        MainActivity.Channel c=LivePreview.decode(src,cs.getJSONObject(j));
-                        if(!MainActivity.http(c.url)||Visibility.hidden(c,hidden,groups,countries))continue;list.add(c);
+                        MainActivity.Channel c=LivePreview.decode(src,cs.getJSONObject(j));numbered.add(c);
+                        if(!enabled||!MainActivity.http(c.url)||Visibility.hidden(c,hidden,groups,countries))continue;list.add(c);
                         if(favorites.contains(ChannelIdentity.key(c))||favorites.contains(c.key())||favorites.contains(c.stableKey()))fav.add(c);
                     }
                 }
             }catch(Exception ignored){}
+            ChannelNumbers.ensure(activity,numbered);
             final List<MainActivity.Channel> result=ChannelIdentity.collapse(activity,list),favorites=ChannelIdentity.collapse(activity,fav);
             handler.post(()->{if(dead||!active||gen!=channelGeneration)return;channels=result;favChannels=favorites;channelLibraryReady=true;if(section.equals("Início"))refreshTv();else if(tvSection())scheduleRefresh();});
         });

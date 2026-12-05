@@ -11,7 +11,7 @@ import java.util.zip.*;
 
 final class BackupStore {
     static final int LIMIT=32*1024*1024;
-    static final String[] PREFS={"cajuz_options","cajuz_sources","cajuz_playback","cajuz_epg"};
+    static final String[] PREFS={"cajuz_options","cajuz_sources","cajuz_playback","cajuz_epg",ChannelNumbers.PREFS};
     static final Set<String> BOOLS=new HashSet<>(Arrays.asList("homeFavorites","homeWatching","homeMovies","homeSeries","previewSound","failover"));
     static final Map<String,Set<String>> CHOICES=new HashMap<>();
     static {
@@ -39,6 +39,7 @@ final class BackupStore {
         if(key==null||key.length()>8192)return false;
         if(name.equals("cajuz_options"))return BOOLS.contains(key)?v instanceof Boolean:CHOICES.containsKey(key)&&v instanceof String&&CHOICES.get(key).contains(v);
         if(!(v instanceof String)||((String)v).length()>8192)return false;
+        if(name.equals(ChannelNumbers.PREFS))return ChannelNumbers.parse((String)v)>0;
         if(name.equals("cajuz_playback"))return key.equals("last_channel")||key.equals("last_identity");
         if(name.equals("cajuz_epg"))return key.startsWith("map:")||key.equals("url:shared-guide")&&PhoneSetup.validUrl((String)v);
         return name.equals("cajuz_sources")&&(key.startsWith("channel:")||key.contains("|"));
@@ -63,12 +64,12 @@ final class BackupStore {
             if(!id.matches("[A-Za-z0-9_-]+")||!ids.add(id))throw new IOException("Identificador inválido");
             string(s,"name",4096);if(!optionalUrl(string(s,"url",4096))||!optionalUrl(string(s,"epg",4096))||!(s.get("enabled") instanceof Boolean))throw new IOException("Lista inválida");
             JSONArray cs=s.getJSONArray("channels");if(cs.length()>30000||data.countChannels+cs.length()>100000)throw new IOException("Canais demais");
-            for(int j=0;j<cs.length();j++){JSONObject ch=cs.getJSONObject(j);string(ch,"name",4096);string(ch,"id",4096);string(ch,"group",4096);string(ch,"logo",8192);if(!PhoneSetup.validUrl(string(ch,"url",4096)))throw new IOException("Canal inválido");if(ch.has("country"))string(ch,"country",16);}
+            for(int j=0;j<cs.length();j++){JSONObject ch=cs.getJSONObject(j);string(ch,"name",4096);string(ch,"id",4096);string(ch,"group",4096);string(ch,"logo",8192);if(!PhoneSetup.validUrl(string(ch,"url",4096)))throw new IOException("Canal inválido");if(ch.has("country"))string(ch,"country",16);if(ch.has("number")&&(ch.optInt("number",-1)<0||ch.optInt("number",-1)>ChannelNumbers.MAX))throw new IOException("Número de canal inválido");}
             data.countChannels+=cs.length();
         }
         for(String field:new String[]{"hidden","favorites","hiddenGroups","hiddenCountries"}){JSONArray a=lib.getJSONArray(field);if(a.length()>100000)throw new IOException("Regras demais");for(int j=0;j<a.length();j++)if(!(a.get(j) instanceof String)||a.getString(j).length()>8192)throw new IOException("Regra inválida");}
         JSONObject prefs=root.getJSONObject("preferences");
-        for(String name:PREFS){JSONObject p=prefs.getJSONObject(name);if(p.length()>100000)throw new IOException("Preferências demais");Iterator<String> it=p.keys();while(it.hasNext()){String k=it.next();if(!allowed(name,k,p.get(k)))throw new IOException("Preferência inválida");}}
+        for(String name:PREFS){JSONObject p=prefs.optJSONObject(name);if(p==null&&name.equals(ChannelNumbers.PREFS)){p=new JSONObject();prefs.put(name,p);}if(p==null)throw new IOException("Preferências ausentes");if(p.length()>100000)throw new IOException("Preferências demais");Iterator<String> it=p.keys();while(it.hasNext()){String k=it.next();if(!allowed(name,k,p.get(k)))throw new IOException("Preferência inválida");}}
         data.library=lib;data.preferences=prefs;data.countSources=sources.length();return data;
     }
     static void writeLibrary(Context c,JSONObject lib)throws Exception{AtomicFile f=library(c);FileOutputStream out=f.startWrite();try{out.write(lib.toString().getBytes(StandardCharsets.UTF_8));f.finishWrite(out);}catch(Exception e){f.failWrite(out);throw e;}}
@@ -79,6 +80,7 @@ final class BackupStore {
         JSONObject previous=getLibrary(c), oldPrefs=preferences(c);boolean seeded=c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE).getBoolean("seeded",false);
         try{writeLibrary(c,data.library);writePrefs(c,data.preferences);if(!c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE).edit().putBoolean("seeded",true).putBoolean("ramysSeeded",true).commit())throw new IOException("Falha ao salvar estado");}
         catch(Exception e){try{writeLibrary(c,previous);writePrefs(c,oldPrefs);c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE).edit().putBoolean("seeded",seeded).commit();}catch(Exception rollback){e.addSuppressed(rollback);}throw e;}
+        EpgStore.invalidate();
         // Old guide caches may belong to different sources with reused IDs.
         File[] cached=c.getFilesDir().listFiles();if(cached!=null)for(File f:cached)if(f.isFile()&&f.getName().startsWith("epg-"))f.delete();
     }

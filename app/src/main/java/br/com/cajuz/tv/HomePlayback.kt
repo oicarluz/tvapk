@@ -41,6 +41,8 @@ class HomePlayback(private val activity: Activity) {
     private val worker=Executors.newSingleThreadExecutor()
     private val epgWorker=Executors.newSingleThreadExecutor()
     private var schedule:List<MainActivity.Programme> = emptyList()
+    private var nextEpgCheck=0L
+    private var epgBusy=false
     private var alternatives:List<MainActivity.Channel> = emptyList()
     private var index=0
     private var serial=0
@@ -51,7 +53,7 @@ class HomePlayback(private val activity: Activity) {
     private var reconnectPending=false
     private var timeout:Runnable?=null
     private var reconnect:Runnable?=null
-    private val ticker=object:Runnable{override fun run(){if(active){updateProgram();handler.postDelayed(this,15000)}}}
+    private val ticker=object:Runnable{override fun run(){if(active){updateProgram();if(System.currentTimeMillis()>=nextEpgCheck)channel?.let{loadGuide(it)};handler.postDelayed(this,15000)}}}
     private val networkTicker=object:Runnable{override fun run(){if(active){checkNetwork();handler.postDelayed(this,2000)}}}
     private fun connected():Boolean=try{
         val cm=activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -144,9 +146,20 @@ class HomePlayback(private val activity: Activity) {
     }
     private fun startLive(c:MainActivity.Channel){
         channel=c;hasFrame=false;audioOnly=false;transition(PlaybackPolicy.State.CONNECTING);schedule=emptyList();updateProgram()
-        val generation=serial
-        epgWorker.execute{val guide=runCatching{EpgStore.schedule(activity,c)}.getOrDefault(emptyList());handler.post{if(active&&serial==generation&&channel===c){schedule=guide;updateProgram()}}}
+        nextEpgCheck=0L;loadGuide(c)
         playUri(c.url)
+    }
+    private fun loadGuide(c:MainActivity.Channel){
+        if(!active||epgBusy||vodTitle!=null)return
+        epgBusy=true;nextEpgCheck=System.currentTimeMillis()+15*60000L
+        val generation=serial
+        epgWorker.execute{
+            val cached=runCatching{EpgStore.schedule(activity,c)}.getOrDefault(emptyList())
+            handler.post{if(active&&serial==generation&&channel===c){schedule=cached;updateProgram()}}
+            runCatching{EpgStore.refreshForChannel(activity,c)}
+            val updated=runCatching{EpgStore.schedule(activity,c)}.getOrDefault(emptyList())
+            handler.post{epgBusy=false;if(active&&serial==generation&&channel===c){schedule=updated;updateProgram()}else if(active){nextEpgCheck=0L;channel?.let{loadGuide(it)}}}
+        }
     }
     private fun armTimeout(token:Int){
         if(timeout!=null)return
@@ -171,5 +184,5 @@ class HomePlayback(private val activity: Activity) {
     }
     fun playVod(item:VodCatalog.Item){if(!active)return;resumeChannel=channel?.let{ChannelIdentity.key(it)};serial++;mediaSerial++;cancelTimeout();cancelReconnect();player?.stop();vodTitle=item.name;program=null;next=null;hasFrame=false;audioOnly=false;transition(PlaybackPolicy.State.CONNECTING);showFull(true);playUri(item.url)}
     fun leaveFull(channels:List<MainActivity.Channel>){if(vodTitle!=null){vodTitle=null;mediaSerial++;cancelTimeout();player?.stop();val target=resumeChannel;channel=null;showFull(false);channels.firstOrNull{ChannelIdentity.key(it)==target}?.let{tune(it,true)}}else showFull(false)}
-    private fun updateProgram(){val now=System.currentTimeMillis();program=schedule.firstOrNull{it.start<=now&&it.end>now};next=schedule.firstOrNull{it.start>now};progress=program?.let{((now-it.start).toFloat()/(it.end-it.start).coerceAtLeast(1)).coerceIn(0f,1f)}?:0f}
+    private fun updateProgram(){val now=System.currentTimeMillis();program=schedule.firstOrNull{it.start<=now&&it.end>now};next=schedule.firstOrNull{it.start>=(program?.end?:now)&&it.start>now};progress=program?.let{((now-it.start).toFloat()/(it.end-it.start).coerceAtLeast(1)).coerceIn(0f,1f)}?:0f}
 }

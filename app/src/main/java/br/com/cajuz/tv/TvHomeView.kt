@@ -293,17 +293,18 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
             }
         }
     }
-    private fun channelNumber(c:MainActivity.Channel?):String{if(c==null)return "";val id=ChannelIdentity.key(c);val n=all.indexOfFirst{ChannelIdentity.key(it)==id}+1;return if(n>0)n.toString().padStart(3,'0') else ""}
+    private fun channelNumber(c:MainActivity.Channel?):String{if(c==null)return "";val n=ChannelNumbers.number(activity,c);return if(n>0)n.toString().padStart(3,'0') else ""}
     @Composable private fun ProgrammePanel(modifier:Modifier){
         val p=LocalGlass.current;val c=playback.channel;val pr=playback.program
         Column(modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
                 if(c!=null&&c.logo.isNotBlank())RemoteImage(c.logo,Modifier.size(48.dp))
-                Column(Modifier.weight(1f)){Label(c?.name?:"TV ao vivo",size=27.sp,weight=FontWeight.SemiBold,lines=1);if(!c?.group.isNullOrBlank())Label(c!!.group,color=p.secondary,size=19.sp)}
+                Column(Modifier.weight(1f)){Label(c?.let{listOf(channelNumber(it),it.name).filter{v->v.isNotBlank()}.joinToString(" · ")}?:"TV ao vivo",size=27.sp,weight=FontWeight.SemiBold,lines=1);if(!c?.group.isNullOrBlank())Label(c!!.group,color=p.secondary,size=19.sp)}
             }
-            Spacer(Modifier.height(3.dp))
+            Label("No ar agora",size=20.sp,color=p.secondary,weight=FontWeight.Medium)
             Label(pr?.title?:if(c==null)playback.status else "Programação indisponível",size=32.sp,weight=FontWeight.SemiBold,lines=2)
             if(pr!=null){Label(time(pr.start)+" – "+time(pr.end),color=p.secondary);Meter(playback.progress,Modifier.fillMaxWidth())}
+            pr?.desc?.takeIf{it.isNotBlank()}?.let{Label(it.trim(),size=20.sp,color=p.secondary,lines=2)}
             Spacer(Modifier.weight(1f))
             playback.next?.let{next->Glass(Modifier.fillMaxWidth()){Column(Modifier.padding(horizontal=12.dp,vertical=8.dp)){Label("Depois",size=18.sp,color=p.secondary);Label(next.title,weight=FontWeight.Medium,lines=1);Label(time(next.start)+" – "+time(next.end),size=18.sp,color=p.secondary)}}}
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){

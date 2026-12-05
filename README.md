@@ -67,3 +67,7 @@ A atividade mantém HOME, DEFAULT, LEANBACK_LAUNCHER e singleTask. HOME retorna 
 
 ## 1.3.0-alpha2 — etapa 2/7
 Inicialização automática com último canal visível, primeiro favorito ou primeiro canal; espera da biblioteca antes de exibir vazio. Player único na Home/tela cheia; preferência de som aplicada (mudo por padrão). Estados de carregamento, ausência de conexão, erro e áudio sem vídeo; reconexão após retorno da rede, nova tentativa manual ou próximo canal. Limite de quatro fontes por tentativa, timeout de 25 segundos e invalidação de callbacks de mídias anteriores. Cache e leitura EPG separados da sintonização; atualização EPG ampliada na etapa 3. Testes unitários da política de inicialização e recuperação. Nenhum dado de listas/ocultações é removido.
+
+
+## 1.3.0-alpha3 — etapa 3/7
+Numeração lógica persistente por identidade de canal, usa tvg-chno/channel-number quando livre, preserva números ocultos e desativados, edição manual com validação de conflito. Backup compatível com formato anterior. EPG indexado em cache limitado, prioridade XMLTV da lista > fonte compartilhada > epg.pw Brasil (guia independente, disponibilidade não garantida); consulta pelo ID exato/associação manual, sem correspondência heurística. Renovação conforme intervalo configurado enquanto Home ativa, com espera de 15 minutos entre falhas. Sinopse, número, programa atual e seguinte. Teclas numéricas e ordenação de favoritos na etapa 4/5. Testes de alocação de números.
