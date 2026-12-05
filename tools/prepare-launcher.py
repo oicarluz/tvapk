@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """Reproducible overlay of the pinned MIT-licensed Free My TV Android sources."""
 import pathlib, shutil, subprocess, sys, xml.etree.ElementTree as ET
+
+def replace_method(text, signature, body):
+    # Pinned upstream uses four-space indentation for top-level method endings.
+    start=text.index(signature)
+    end=text.index('\n    }',start)+len('\n    }')
+    assert text[start:end].startswith(signature)
+    return text[:start]+signature+'\n'+body+'\n    }'+text[end:]
 root=pathlib.Path(__file__).resolve().parents[1]
 up=pathlib.Path(sys.argv[1]).resolve()
 old="io.freemytv"
@@ -24,6 +31,62 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         t=t.replace(anchor,anchor+"\n        if (home != null && home.homeRemote(event)) return true;",1)
         # The Cajuz startup policy is the only automatic playback entry point.
         t=t.replace('if (HomeMode.noteHomeShown(this) && SystemClock.elapsedRealtime() < 240_000 && "live".equals(Prefs.powerOn())) {', 'HomeMode.noteHomeShown(this);\n        if (false) {')
+        t=replace_method(t,"@Override protected void onNewIntent(Intent intent) {",'''        super.onNewIntent(intent);
+        setIntent(intent);
+        if (home == null) return;
+        if (wantsAllApps(intent)) { home.showAllApps(); return; }
+        if (intent != null && intent.getBooleanExtra(EXTRA_INPUTS,false)) { home.showInputs(); return; }
+        home.reset(true);''')
+        t=t.replace("    @Override protected void onDestroy() {",'''    @Override public void onBackPressed() {
+        if (home != null) home.reset(true);
+        else SafeLauncher.openHomeSettings(this);
+    }
+
+    @Override protected void onDestroy() {''',1)
+        t=t.replace("HomeMode.noteHomeShown(this);\n        if (false) {","if (false) {",1)
+    if p.name=="HomeMode.java":
+        # Explicit selection is allowed; background debloating and launcher takeover are not.
+        t=replace_method(t,"private static void applyFree(Context c) {",'''        if (AMAZON || BRICKS || phone(c)) {
+            done(c, "Use a seleção de aplicativo inicial do Android, quando disponível.");
+            return;
+        }
+        JSONObject s=state(c);
+        try (Adb adb=connect(c,s)) {
+            if (bootStalls(adb)) throw new IOException(bricksText());
+            // Never activate when an earlier release has disabled packages. Recovery is explicit.
+            Set<String> disabled=new HashSet<>(stringList(s,"disabled"));
+            disabled.addAll(recorded(adb));
+            disabled.retainAll(packages(adb,"-d"));
+            disabled.removeAll(stringList(s,"keptOff"));
+            if (!disabled.isEmpty()) throw new IOException("Restaure primeiro os aplicativos desativados pela versão anterior.");
+            String prior=currentHome(adb);
+            if (prior==null || prior.startsWith(PKG+"/")) prior=originalHome(s);
+            if (prior==null || prior.isEmpty() || prior.startsWith(PKG+"/")) prior=stockHome(adb);
+            if (prior==null || prior.isEmpty() || prior.startsWith(PKG+"/")) throw new IOException("Launcher original não identificado. Nada foi alterado.");
+            String priorPkg=packageOf(prior);
+            if (priorPkg==null || packages(adb,"-d").contains(priorPkg)) throw new IOException("Ative o launcher original antes de continuar.");
+            String enabledHomes=adb.shell("cmd package query-activities --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME");
+            if (!enabledHomes.contains(prior)) throw new IOException("Launcher de retorno não está disponível. Nada foi alterado.");
+            JSONObject latest=state(c);
+            latest.put("originalHome",prior).put("homeReverted",false);
+            save(c,latest);
+            check(adb.shell("cmd package set-home-activity "+HOME_ACTIVITY),"Success","Android recusou o Cajuz como aplicativo inicial");
+            latest=state(c);
+            latest.put("mode",FREE).put("since",System.currentTimeMillis()).put("homeReverted",false);
+            save(c,latest);
+            Watchdog.clear(c);
+            done(c,null);
+            notice(c,"Cajuz TV selecionado. O launcher original continua ativado.");
+            homeAfter(adb);
+        } catch(Exception e) { done(c,"Não foi possível selecionar o Cajuz TV: "+e.getMessage()); }''')
+        t=replace_method(t,"static void verifyNow(Context app) {",'''        // No boot-time package changes or forced takeover. Android retains the user's HOME choice.
+        JSONObject s=state(app);
+        s.remove("busy");
+        save(app,s);''')
+        t=replace_method(t,"static void bootCheck(Context c) {",'''        // Android starts its selected HOME activity. Never override another app or input at boot.''')
+        t=replace_method(t,"static void powerOnNow(Context app) {",'''        // No forced HOME launch from a background job.''')
+        # Ensure a future upstream change cannot silently reintroduce package-disabling shell calls.
+        assert 'adb.shell("pm disable-user' not in t, "Destructive package toggle remains"
     if p.name=="HomeApps.java":
         a='''case LIVE_TV:
                 if (cvteSwitch(a, it)) return true;
@@ -75,6 +138,10 @@ for act in app.findall("activity"):
         for filt in list(act.findall("intent-filter")):
             if any(c.get(a("name"))=="android.intent.category.LEANBACK_LAUNCHER" for c in filt.findall("category")):act.remove(filt)
     if act.get(a("name"))==".HomeActivity":
+        act.set(a("launchMode"),"singleTask")
+        act.set(a("exported"),"true")
+        act.set(a("enableOnBackInvokedCallback"),"false")
+        assert any({ "android.intent.category.HOME", "android.intent.category.DEFAULT" }.issubset({c.get(a("name")) for c in f.findall("category")}) for f in act.findall("intent-filter")), "HOME/DEFAULT missing"
         filt=ET.SubElement(act,"intent-filter")
         ET.SubElement(filt,"action",{a("name"):"android.intent.action.MAIN"})
         ET.SubElement(filt,"category",{a("name"):"android.intent.category.LEANBACK_LAUNCHER"})

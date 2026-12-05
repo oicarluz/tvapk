@@ -59,3 +59,7 @@ O CI não publica APKs com chaves de debug temporárias. Configure o repository 
 
 ## 1.2.0 — Liquid Glass
 Home em uma tela: player 16:9, programação atual/seguinte, favoritos, apps fixados. Temas rosé/vermelho e preto/verde com iluminação estática discreta e superfícies translúcidas de baixo custo, sem blur em tempo real. Tema alternável no cabeçalho e nas configurações, persistente no backup. Setas esquerda/direita trocam todos os canais visíveis quando o player está selecionado, cima/baixo alternam linhas, OK tela cheia e retorno sem reiniciar o stream. Ocultação em lote diretamente no cabeçalho de favoritos. Catálogos não aparecem na Home; telas administrativas anteriores preservadas. Assinatura permanente obrigatória.
+
+
+## 1.3.0-alpha1 — etapa 1/7: launcher seguro
+A atividade mantém HOME, DEFAULT, LEANBACK_LAUNCHER e singleTask. HOME retorna à tela principal e fecha tela cheia sem nova sintonização; BACK não finaliza a Home. Atalhos HDMI e rede. Seleção preferencial via Settings do Android, ADB explícito somente se houver launcher de retorno disponível. Desativação de pacotes e retomada forçada em jobs de boot/verify removidas. A recuperação ADB de versões antigas continua acessível com confirmação. Validação física de HOME, standby e HDMI depende do firmware TCL. Listas, favoritos, ocultação em lote e temas preservados. A chave permanente e applicationId não mudam. Reprodução e EPG avançados pertencem às próximas etapas.

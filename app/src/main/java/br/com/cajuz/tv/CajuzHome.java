@@ -140,11 +140,14 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             settingRow("Restaurar títulos ocultos de Continue assistindo","",()->new AlertDialog.Builder(activity).setTitle("Restaurar títulos ocultos?").setNegativeButton("Cancelar",null).setPositiveButton("Restaurar",(d,i)->{Prefs.setWatchHidden(new HashSet<>());loadWatching();toast("Preferências restauradas");}).show());break;
           case "Aplicativos":settingRow("Organizar apps instalados","Fixar e reordenar com OK longo",this::showAllApps);settingRow("Configurações avançadas de aplicativos","",this::settings);break;
           case "Controle remoto e sistema":
-            settingRow("Controle remoto, entradas e launcher original","Configurações avançadas",this::settings);
+            settingRow("Aplicativo inicial",SafeLauncher.isDefault(activity)?"Cajuz TV selecionado":"Selecionar ou restaurar",()->SafeLauncher.choose(activity));
+            settingRow("Entradas HDMI e TV","Selecionar entrada",this::showInputs);
+            settingRow("Rede e internet","Configurações do Android",()->SafeLauncher.network(activity));
+            settingRow("Controle remoto","Configurações avançadas",this::settings);
             settingRow("Configurações do Android","",()->{try{activity.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));}catch(Exception e){toast("Configurações indisponíveis");}});break;
           case "Configurar pelo celular":settingRow("Iniciar sessão local","QR Code · 10 minutos",()->{if(phoneSetup!=null)phoneSetup.close();phoneSetup=new PhoneSetup(activity);phoneSetup.show();});hint("Celular e TV na mesma rede privada. Cada pedido exige aprovação na TV.");break;
           case "Backup e restauração":settingRow("Exportar ou restaurar backup","Arquivo local",()->iptv("Backup"));break;
-          case "Sobre o Cajuz TV":hint("Cajuz TV 1.1.0-RC1 · versão de homologação\nBase Free My TV · MIT\nPlayer Media3 / ExoPlayer");
+          case "Sobre o Cajuz TV":hint("Cajuz TV 1.3.0-alpha1 · launcher seguro\nBase Free My TV · MIT\nPlayer Media3 / ExoPlayer");
             settingRow("Restaurar preferências visuais e de reprodução","Não altera listas e favoritos",()->new AlertDialog.Builder(activity).setTitle("Restaurar preferências do Cajuz?").setNegativeButton("Cancelar",null).setPositiveButton("Restaurar",(d,i)->{CajuzPrefs.prefs(activity).edit().clear().apply();rebuildMenu();applyMenuMode();render(true);}).show());break;
         }
     }
@@ -295,7 +298,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     void showAllApps(){select("Aplicativos");}
     void showInputs(){java.util.List<HomeApps.Item> list=HomeApps.orderedInputs(activity);String[] names=new String[list.size()];for(int i=0;i<names.length;i++)names[i]=list.get(i).label;new AlertDialog.Builder(activity).setTitle("Entradas").setItems(names,(d,i)->HomeApps.open(activity,list.get(i),null)).setNegativeButton("Fechar",null).show();}
     void showRecents(){showAllApps();}
-    void reset(boolean animated){select("Início");}
+    void reset(boolean animated){select("Início");tvHome.resetForHome();}
     boolean homeRemote(KeyEvent e){return section.equals("Início")&&tvHome.onRemote(e);}
     boolean onKey(KeyEvent e){if(homeRemote(e))return true;if(e.getAction()==KeyEvent.ACTION_DOWN)live.cancelAutoFull();if(e.getKeyCode()==KeyEvent.KEYCODE_BACK&&!section.equals("Início")){if(e.getAction()==KeyEvent.ACTION_UP){if(section.equals("Configurações")&&!settingsPage.isEmpty()){settingsPage="";render(true);}else select("Início");}return true;}return false;}
     void resume(){active=true;rebuildMenu();applyMenuMode();loadChannels();if(!section.equals("Início"))loadWatching();if(section.equals("Início"))tvHome.resume();else if(tvSection())live.resume(true,false);firstResume=false;recs.refreshIfStale();handler.removeCallbacks(tick);handler.postDelayed(tick,60000);}

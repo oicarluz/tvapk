@@ -71,6 +71,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     fun pause(){homeActive=false;pressedKey=0;playback.pause()}
     fun destroy(){dead=true;pause();playback.destroy();compose.disposeComposition();imgCache.evictAll()}
     fun returnTop(){resetNavigation()}
+    fun resetForHome(){pressedKey=0;if(playback.full)playback.leaveFull(all);resetNavigation();ensureChannel()}
     private val navigation=HomeNavigation()
     private var navRevision by mutableIntStateOf(0)
     private var pressedKey=0
@@ -79,7 +80,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private var pressedItem=""
     private data class Tile(val id:String,val title:String,val click:()->Unit,val longClick:(()->Unit)?=null,val channel:MainActivity.Channel?=null,val pkg:String?=null)
     private fun tiles(row:String):List<Tile> = when(row){
-        "header"->listOf(Tile("search","Buscar canais",{owner.iptv("Buscar")}),Tile("theme","Alternar tema",{toggleTheme()}),Tile("settings","Configurações",{owner.tvSettings()}))
+        "header"->listOf(Tile("search","Buscar canais",{owner.iptv("Buscar")}),Tile("inputs","Entradas HDMI",{owner.showInputs()}),Tile("network","Rede",{SafeLauncher.network(activity)}),Tile("theme","Alternar tema",{toggleTheme()}),Tile("settings","Configurações",{owner.tvSettings()}))
         "hero"->listOf(Tile("player","TV ao vivo",::openPlayer,{owner.iptv("Ao vivo")}))
         "favorites"->listOf(Tile("fav-manage","Ocultar em lote",{owner.iptv("Visibilidade")}))+
             favorites.distinctBy{ChannelIdentity.key(it)}.map{c->Tile("fav:"+ChannelIdentity.key(c),c.name,{playback.tune(c)},{owner.tvBulkFavorites()},channel=c)}+
@@ -162,6 +163,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                 val ink=p.text;val sw=1.8.dp.toPx();val r=size.width
                 when(id){
                     "search"->{drawCircle(ink,r*.31f,Offset(r*.4f,r*.4f),style=Stroke(sw));drawLine(ink,Offset(r*.63f,r*.63f),Offset(r*.9f,r*.9f),sw)}
+                    "inputs"->{drawRoundRect(ink,Offset(r*.08f,r*.15f),androidx.compose.ui.geometry.Size(r*.84f,r*.58f),androidx.compose.ui.geometry.CornerRadius(r*.08f),style=Stroke(sw));drawLine(ink,Offset(r*.5f,r*.73f),Offset(r*.5f,r*.88f),sw);drawLine(ink,Offset(r*.32f,r*.88f),Offset(r*.68f,r*.88f),sw)}
                     "network"->{for(k in listOf(.42f,.28f,.14f))drawArc(ink,225f,90f,false,Offset(r*(.5f-k),r*(.67f-k)),androidx.compose.ui.geometry.Size(r*k*2,r*k*2),style=Stroke(sw));drawCircle(ink,sw*.7f,Offset(r*.5f,r*.67f))}
                     "theme"->{if(p.light){drawCircle(ink,r*.19f,style=Stroke(sw));for(i in 0..7){val angle=i*Math.PI/4;val x=kotlin.math.cos(angle).toFloat();val y=kotlin.math.sin(angle).toFloat();drawLine(ink,Offset(r*(.5f+x*.29f),r*(.5f+y*.29f)),Offset(r*(.5f+x*.42f),r*(.5f+y*.42f)),sw)}}else{drawArc(ink,55f,280f,false,Offset(r*.11f,r*.10f),androidx.compose.ui.geometry.Size(r*.78f,r*.78f),style=Stroke(sw));drawArc(ink,88f,120f,false,Offset(r*.39f,-r*.02f),androidx.compose.ui.geometry.Size(r*.66f,r*.66f),style=Stroke(sw))}}
                     else->{drawCircle(ink,r*.42f,style=Stroke(sw));drawCircle(ink,r*.12f,Offset(r*.5f,r*.34f));drawArc(ink,190f,160f,false,Offset(r*.22f,r*.51f),androidx.compose.ui.geometry.Size(r*.56f,r*.38f),style=Stroke(sw))}
@@ -211,7 +213,8 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                         Label(clock,size=27.sp,weight=FontWeight.SemiBold)
                         Spacer(Modifier.weight(1f))
                         HeaderIcon("search",currentRow=="header"&&currentItem=="search")
-                        HeaderIcon("network",false)
+                        HeaderIcon("inputs",currentRow=="header"&&currentItem=="inputs")
+                        HeaderIcon("network",currentRow=="header"&&currentItem=="network")
                         HeaderIcon("theme",currentRow=="header"&&currentItem=="theme")
                         HeaderIcon("settings",currentRow=="header"&&currentItem=="settings")
                     }
