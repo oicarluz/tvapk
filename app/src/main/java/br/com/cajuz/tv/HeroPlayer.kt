@@ -44,27 +44,14 @@ import java.util.concurrent.Executors
 
 
 /** One mounted PlayerView; Home/fullscreen only change its bounds, never its player or MediaItem. */
-@Composable internal fun HeroPlayer(activity:Activity,playback:HomePlayback,focused:Boolean,digits:String,numberFeedback:String,
+@Composable internal fun HeroPlayer(activity:Activity,playback:HomePlayback,focused:Boolean,digits:String,numberFeedback:String,controls:Int,
     channelNumber:(MainActivity.Channel?)->String,logo:@Composable (String,Modifier)->Unit,modifier:Modifier=Modifier){
     val p=LocalGlass.current
             val shape=RoundedCornerShape(if(playback.full)0.dp else TvTokens.playerRadius)
             val radiusPx=with(LocalDensity.current){TvTokens.playerRadius.toPx()}
             Box(modifier.zIndex(5f).clip(shape).background(p.base)){
-                AndroidView(factory={ctx->(LayoutInflater.from(ctx).inflate(R.layout.cajuz_home_player,null) as PlayerView).apply{isFocusable=false;isFocusableInTouchMode=false;descendantFocusability=android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS;useController=false;outlineProvider=object:android.view.ViewOutlineProvider(){override fun getOutline(view:android.view.View,outline:android.graphics.Outline){outline.setRoundRect(0,0,view.width,view.height,radiusPx)}}}},modifier=Modifier.fillMaxSize(),update={v->if(v.player!==playback.player)v.player=playback.player;v.resizeMode=CajuzPrefs.resize(activity);v.clipToOutline=!playback.full;v.invalidateOutline()})
-                if(playback.channel!=null&&playback.ready&&playback.hasFrame){
-                    Row(Modifier.align(Alignment.TopStart).padding(12.dp),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically){
-                        val number=channelNumber(playback.channel)
-                        if(number.isNotEmpty())Label(number,Modifier.background(Color.Black.copy(alpha=.60f),RoundedCornerShape(20.dp)).padding(horizontal=12.dp,vertical=5.dp),size=20.sp,color=Color.White,weight=FontWeight.SemiBold)
-                        Row(Modifier.background(Color.Black.copy(alpha=.60f),RoundedCornerShape(20.dp)).padding(horizontal=11.dp,vertical=5.dp),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(8.dp).background(TvTokens.live,RoundedCornerShape(20.dp)));Label("Ao vivo",size=20.sp,color=Color.White)}
-                    }
-                    if(playback.full)playback.program?.let{pr->
-                        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(alpha=.76f)))).padding(horizontal=16.dp,vertical=10.dp)){
-                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Label(pr.title,Modifier.weight(1f),size=20.sp,color=Color.White,weight=FontWeight.Medium);Label(tvTime(pr.start)+" – "+tvTime(pr.end),size=20.sp,color=Color.White)}
-                            Spacer(Modifier.height(6.dp));Meter(playback.progress,Modifier.fillMaxWidth())
-                        }
-                    }
-                }
-                if(!playback.hasFrame||!playback.ready){
+                AndroidView(factory={ctx->(LayoutInflater.from(ctx).inflate(R.layout.cajuz_home_player,null) as PlayerView).apply{isFocusable=false;isFocusableInTouchMode=false;descendantFocusability=android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS;useController=false;outlineProvider=object:android.view.ViewOutlineProvider(){override fun getOutline(view:android.view.View,outline:android.graphics.Outline){outline.setRoundRect(0,0,view.width,view.height,radiusPx)}}}},modifier=Modifier.fillMaxSize(),update={v->if(v.player!==playback.player)v.player=playback.player;v.resizeMode=playback.resizeMode;v.clipToOutline=!playback.full;v.invalidateOutline()})
+                if(!playback.hasFrame||playback.state==PlaybackPolicy.State.FAILED||playback.state==PlaybackPolicy.State.OFFLINE||playback.showBufferNotice){
                     val hasUsableFrame=playback.hasFrame
                     Box(Modifier.matchParentSize().background(if(hasUsableFrame)Color.Black.copy(alpha=.44f) else p.base)){
                         if(!hasUsableFrame)Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(p.base,p.glassTop))))
@@ -81,6 +68,24 @@ import java.util.concurrent.Executors
                                 else->"Aguarde a transmissão"
                             }
                             Label(hint,color=if(hasUsableFrame)Color.White else p.secondary,size=20.sp,lines=2)
+                        }
+                    }
+                }
+                if(playback.full&&controls>=0){
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=32.dp,vertical=24.dp)
+                        .background(Color(0xE8141416),RoundedCornerShape(16.dp)).border(1.dp,Color(0x55FFFFFF),RoundedCornerShape(16.dp)).padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        Label(listOf(channelNumber(playback.channel),playback.vodTitle?:playback.channel?.name.orEmpty()).filter{it.isNotBlank()}.joinToString(" · "),size=26.sp,color=Color.White,weight=FontWeight.SemiBold)
+                        playback.program?.let{pr->
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Label(pr.title,Modifier.weight(1f),color=Color.White);Label(tvTime(pr.start)+" – "+tvTime(pr.end),color=Color.White)}
+                            Meter(playback.progress,Modifier.fillMaxWidth())
+                        }
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            PlayerControlPolicy.LABELS.forEachIndexed{i,label->
+                                val selected=i==controls
+                                Box(Modifier.weight(1f).height(46.dp).background(if(selected)Color.White else Color(0xFF303032),RoundedCornerShape(10.dp)),contentAlignment=Alignment.Center){
+                                    Label(label,color=if(selected)Color(0xFF141416)else Color.White,size=20.sp,weight=FontWeight.Medium)
+                                }
+                            }
                         }
                     }
                 }

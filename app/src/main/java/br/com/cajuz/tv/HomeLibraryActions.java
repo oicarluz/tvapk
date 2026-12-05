@@ -9,7 +9,9 @@ import java.util.*;
 /** Small atomic library mutations performed on the Home channel reader, not the UI thread. */
 final class HomeLibraryActions {
     private HomeLibraryActions(){}
-    static boolean change(Context c,String key,boolean hide)throws Exception{
+    static boolean addFavorite(Context c,String key)throws Exception{return mutate(c,key,false,true);}
+    static boolean change(Context c,String key,boolean hide)throws Exception{return mutate(c,key,hide,false);}
+    private static boolean mutate(Context c,String key,boolean hide,boolean add)throws Exception{
         AtomicFile file=new AtomicFile(new File(c.getFilesDir(),"library.json"));
         JSONObject root=new JSONObject(new String(file.readFully(),StandardCharsets.UTF_8));
         JSONArray sources=root.getJSONArray("sources");
@@ -20,7 +22,7 @@ final class HomeLibraryActions {
         if(hide){
             Set<String> hidden=Visibility.readSet(root,"hidden");hidden.add(key);root.put("hidden",new JSONArray(hidden));
         }else{
-            Set<String> favorites=Visibility.readSet(root,"favorites");favorites.removeAll(aliases);root.put("favorites",new JSONArray(favorites));
+            Set<String> favorites=Visibility.readSet(root,"favorites");favorites.removeAll(aliases);if(add)favorites.add(key);root.put("favorites",new JSONArray(favorites));
         }
         BackupStore.writeLibrary(c,root);return true;
     }

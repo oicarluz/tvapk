@@ -24,6 +24,9 @@ class HomePlayback(private val activity: Activity) {
     var progress by mutableFloatStateOf(0f); private set
     internal var state by mutableStateOf(PlaybackPolicy.State.LIBRARY_LOADING); private set
     var ready by mutableStateOf(false); private set
+    var resizeMode by mutableIntStateOf(CajuzPrefs.resize(activity)); private set
+    var showBufferNotice by mutableStateOf(false); private set
+    private var bufferingNotice:Runnable?=null
     var hasFrame by mutableStateOf(false); private set
     var audioOnly by mutableStateOf(false); private set
     var full by mutableStateOf(false); private set
@@ -61,11 +64,11 @@ class HomePlayback(private val activity: Activity) {
         val net=cm.activeNetwork
         net!=null&&cm.getNetworkCapabilities(net)!=null
     }catch(_:Exception){true}
-    fun resume(){if(destroyed||active)return;active=true;applyVolume();handler.removeCallbacks(ticker);handler.removeCallbacks(networkTicker);handler.post(ticker);handler.post(networkTicker)}
+    fun resume(){if(destroyed||active)return;active=true;resizeMode=CajuzPrefs.resize(activity);applyVolume();handler.removeCallbacks(ticker);handler.removeCallbacks(networkTicker);handler.post(ticker);handler.post(networkTicker)}
     fun pause(){
         active=false;serial++;mediaSerial++;epgRequest++;epgBusy=false;nextEpgCheck=0L;cancelTimeout();cancelReconnect();handler.removeCallbacksAndMessages(null)
         val old=player;player=null;old?.release()
-        ready=false;hasFrame=false;audioOnly=false;vodTitle=null;full=false;state=PlaybackPolicy.State.LIBRARY_LOADING
+        ready=false;hasFrame=false;audioOnly=false;showBufferNotice=false;bufferingNotice=null;vodTitle=null;full=false;state=PlaybackPolicy.State.LIBRARY_LOADING
     }
     fun libraryLoading(){if(channel==null)state=PlaybackPolicy.State.LIBRARY_LOADING}
     fun clearChannel(){
@@ -77,7 +80,15 @@ class HomePlayback(private val activity: Activity) {
     private fun applyVolume(){player?.volume=if(full||CajuzPrefs.yes(activity,"previewSound",false))1f else 0f}
     private fun cancelTimeout(){timeout?.let{handler.removeCallbacks(it)};timeout=null}
     private fun cancelReconnect(){reconnect?.let{handler.removeCallbacks(it)};reconnect=null;reconnectPending=false}
-    private fun transition(s:PlaybackPolicy.State){state=s;ready=s==PlaybackPolicy.State.READY}
+    private fun transition(s:PlaybackPolicy.State){
+        state=s;ready=s==PlaybackPolicy.State.READY
+        bufferingNotice?.let{handler.removeCallbacks(it)};bufferingNotice=null;showBufferNotice=false
+        if(s==PlaybackPolicy.State.BUFFERING&&hasFrame){val task=Runnable{if(active&&state==PlaybackPolicy.State.BUFFERING)showBufferNotice=true};bufferingNotice=task;handler.postDelayed(task,1000)}
+    }
+    fun setImage(value:String){CajuzPrefs.set(activity,"resize",value);resizeMode=CajuzPrefs.resize(activity)}
+    fun sources():List<MainActivity.Channel> = alternatives.toList()
+    fun chooseSource(c:MainActivity.Channel?){val current=channel?:return;ChannelIdentity.prefer(activity,current,c);tune(current,true)}
+    fun programmes():List<MainActivity.Programme> = schedule.toList()
     private fun currentMedia(p:ExoPlayer):Boolean=player===p&&active&&p.currentMediaItem?.mediaId==mediaSerial.toString()
     fun retry(){channel?.let{tune(it,true)}}
     fun tune(c:MainActivity.Channel,force:Boolean=false){
@@ -140,6 +151,7 @@ class HomePlayback(private val activity: Activity) {
                     Player.STATE_ENDED->{if(vodTitle==null)failed(mediaSerial)else transition(PlaybackPolicy.State.FAILED)}
                 }
             }
+            override fun onTracksChanged(tracks:Tracks){if(currentMedia(p)){audioOnly=tracks.containsType(C.TRACK_TYPE_AUDIO)&&!tracks.containsType(C.TRACK_TYPE_VIDEO)}}
             override fun onRenderedFirstFrame(){if(currentMedia(p)){hasFrame=true;audioOnly=false}}
             override fun onPlayerError(error:PlaybackException){if(currentMedia(p))failed(mediaSerial)}
         })

@@ -28,6 +28,7 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
     if p.name=="HomeActivity.java":
         t=t.replace("extends Activity {", "extends androidx.activity.ComponentActivity {", 1)
         t=t.replace("private HomeView home;", "private CajuzHome home;").replace("new HomeView(this)", "new CajuzHome(this)").replace("HomeView h = home;", "CajuzHome h = home;")
+        t=t.replace('        setContentView(home);','        setContentView(home);\n        String chosen=getIntent().getStringExtra("cajuz_play_channel");\n        if(chosen!=null){getIntent().removeExtra("cajuz_play_channel");home.openIptvChannel(chosen);}',1)
         # Route D-pad to the Home controller before upstream remote remapping / Android focus.
         anchor = "public boolean dispatchKeyEvent(KeyEvent event) {"
         assert anchor in t, "Upstream dispatchKeyEvent anchor changed"
@@ -37,6 +38,8 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         t=replace_method(t,"@Override protected void onNewIntent(Intent intent) {",'''        super.onNewIntent(intent);
         setIntent(intent);
         if (home == null) return;
+        String chosen=intent==null?null:intent.getStringExtra("cajuz_play_channel");
+        if(chosen!=null){intent.removeExtra("cajuz_play_channel");home.openIptvChannel(chosen);return;}
         if (wantsAllApps(intent)) { home.showAllApps(); return; }
         if (intent != null && intent.getBooleanExtra(EXTRA_INPUTS,false)) { home.showInputs(); return; }
         home.reset(true);''')

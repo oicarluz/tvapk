@@ -45,7 +45,7 @@ import java.util.concurrent.Executors
 
 @Composable internal fun HomeScreen(
     activity:Activity,light:Boolean,playback:HomePlayback,currentRow:String,currentItem:String,
-    favorites:List<HomeTile>,apps:List<HomeTile>,header:List<HomeTile>,appRevision:Int,digits:String,numberFeedback:String,
+    favorites:List<HomeTile>,apps:List<HomeTile>,header:List<HomeTile>,appRevision:Int,digits:String,numberFeedback:String,controls:Int,
     channelNumber:(MainActivity.Channel?)->String,logo:@Composable (String,Modifier)->Unit,banner:(String)->Bitmap?
 ){
     val palette=if(light)GlassPalette.Light else GlassPalette.Dark
@@ -82,7 +82,7 @@ import java.util.concurrent.Executors
                     }
                 }
                 // Keep this call at the same composition position when switching fullscreen.
-                HeroPlayer(activity,playback,currentRow=="hero",digits,numberFeedback,channelNumber,logo,Modifier.absoluteOffset(videoX,videoY).size(videoW,videoH))
+                HeroPlayer(activity,playback,currentRow=="hero",digits,numberFeedback,controls,channelNumber,logo,Modifier.absoluteOffset(videoX,videoY).size(videoW,videoH))
             }
         }
     }
