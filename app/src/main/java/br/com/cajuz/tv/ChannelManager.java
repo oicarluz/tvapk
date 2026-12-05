@@ -57,12 +57,13 @@ final class ChannelManager {
         StateListDrawable highlight=new StateListDrawable();
         highlight.addState(new int[]{android.R.attr.state_pressed},a.shape(0x18ffffff,8,a.WHITE));
         highlight.addState(new int[]{android.R.attr.state_focused},a.shape(0x00ffffff,8,a.WHITE));
-        highlight.addState(new int[]{},a.shape(0x00ffffff,8,a.WHITE));list.setSelector(highlight);
+        highlight.addState(new int[]{},a.shape(0x00000000,8,0));list.setSelector(highlight);
         root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         adapter=new BaseAdapter(){
             public int getCount(){return rows.size();}
             public Object getItem(int p){return rows.get(p);}
-            public long getItemId(int p){return p;}
+            public long getItemId(int p){return ChannelIdentity.key(rows.get(p)).hashCode();}
+            public boolean hasStableIds(){return true;}
             public View getView(int pos,View recycled,android.view.ViewGroup parent){
                 TextView v=recycled instanceof TextView?(TextView)recycled:a.text("",17,a.WHITE);
                 MainActivity.Channel c=rows.get(pos);String key=ChannelIdentity.key(c);boolean h=a.isHidden(c);

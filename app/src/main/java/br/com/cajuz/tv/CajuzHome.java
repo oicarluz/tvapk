@@ -21,6 +21,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
 
     private final java.util.concurrent.ExecutorService channelReader=java.util.concurrent.Executors.newSingleThreadExecutor();
     private List<MainActivity.Channel> channels=new ArrayList<>(), favChannels=new ArrayList<>();
+    private ChannelIndex channelIndex=ChannelIndex.empty();
     private int channelGeneration;
     private boolean packageReceiverRegistered=false, favoriteMutation=false;
     private final BroadcastReceiver packageReceiver=new BroadcastReceiver(){@Override public void onReceive(Context context,Intent intent){if(dead)return;String pkg=intent.getData()==null?null:intent.getData().getSchemeSpecificPart();if(Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction())&&intent.getBooleanExtra(Intent.EXTRA_REPLACING,false))return;if(Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction())&&pkg!=null){List<String> old=Prefs.shelf();if(old!=null&&old.contains(pkg)){ArrayList<String> keep=new ArrayList<>(old);keep.removeIf(pkg::equals);Prefs.setShelf(keep);}}tvHome.refreshApps(pkg);rebuildMenu();if(active&&section.equals("Aplicativos"))render(false);}};
@@ -45,7 +46,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
         menu=column();menu.setPadding(dp(15),dp(20),dp(12),dp(15));menu.setBackgroundColor(0xff101114);sideScroll.addView(menu);
         addView(sideScroll,new LayoutParams(dp(174),-1));
         scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);page=column();page.setPadding(dp(22),dp(20),dp(22),dp(22));scroll.addView(page);addView(scroll,new LayoutParams(0,-1,1));
-        watchArt=new WatchArt(a,()->handler.post(()->{refreshArtwork();refreshTv();}));watchArt.setScale(0.65f);tvHome=new TvHomeView(a,this);tvHome.setClipChildren(false);tvHome.setClipToPadding(false);addView(tvHome,new LayoutParams(-1,-1));rebuildMenu();render(false);recs.addListener(this);getViewTreeObserver().addOnGlobalFocusChangeListener(focusWatcher);
+        watchArt=new WatchArt(a,()->handler.post(()->{refreshArtwork();refreshTv();}));watchArt.setScale(0.65f);tvHome=new TvHomeView(a,this);tvHome.setClipChildren(false);tvHome.setClipToPadding(false);addView(tvHome,new LayoutParams(-1,-1));rebuildMenu();render(false);/* Recommendations are not part of the IPTV Home. */getViewTreeObserver().addOnGlobalFocusChangeListener(focusWatcher);
     }
     int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     LinearLayout column(){LinearLayout l=new LinearLayout(activity);l.setOrientation(VERTICAL);return l;}
@@ -75,10 +76,10 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     }
     boolean tvSection(){return section.equals("Favoritos")||section.equals("TV ao vivo");}
     private boolean channelLibraryReady=false;
-    void refreshTv(){if(tvHome!=null&&!dead&&section.equals("Início"))tvHome.update(channels,favChannels,Collections.emptyList(),Collections.emptyList(),Collections.emptyList(),channelLibraryReady);}
+    void refreshTv(){if(tvHome!=null&&!dead&&section.equals("Início"))tvHome.update(channels,favChannels,Collections.emptyList(),Collections.emptyList(),Collections.emptyList(),channelLibraryReady,channelIndex);}
     Bitmap tvWatchArt(WatchNext.Item item){return watchArt.get(item.pictureUri,item.pictureKey,item.bannerKey,item.pkg);}
     Bitmap tvRecArt(Recs.Pick p){Backdrop b=recs.backdrop(p);return b==null?null:b.image;}
-    void openIptvChannel(String key){tvHome.requestChannel(key);if(!section.equals("Início"))select("Início");}
+    void openIptvChannel(String key){if(active)loadChannels();tvHome.requestChannel(key);if(!section.equals("Início"))select("Início");}
     void tvSettings(){settings();}
     void tvBulkFavorites(){activity.startActivity(new Intent(activity,MainActivity.class).putExtra("cajuz_tab","Visibilidade").putExtra("bulk_favorites",true));}
     void moveFavorite(MainActivity.Channel c,int delta){if(favoriteMutation)return;favoriteMutation=true;List<MainActivity.Channel> visible=new ArrayList<>(favChannels);channelReader.execute(()->{boolean ok=FavoriteOrder.move(activity,visible,ChannelIdentity.key(c),delta);handler.post(()->{favoriteMutation=false;if(dead)return;if(!ok){toast("Não foi possível salvar a ordem");return;}loadChannels();});});}
@@ -139,7 +140,8 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             }catch(Exception ignored){}
             ChannelNumbers.ensure(activity,numbered);
             final List<MainActivity.Channel> result=ChannelIdentity.collapse(activity,list),favorites=FavoriteOrder.sort(activity,ChannelIdentity.collapse(activity,fav));
-            handler.post(()->{if(dead||!active||gen!=channelGeneration)return;channels=result;favChannels=favorites;channelLibraryReady=true;if(section.equals("Início"))refreshTv();else if(tvSection())scheduleRefresh();});
+            final ChannelIndex index=new ChannelIndex(list,result,c->ChannelNumbers.number(activity,c));
+            handler.post(()->{if(dead||!active||gen!=channelGeneration)return;channels=result;favChannels=favorites;channelIndex=index;channelLibraryReady=true;if(section.equals("Início"))refreshTv();else if(tvSection())scheduleRefresh();});
         });
     }
     void channelRail(String title,List<MainActivity.Channel> items,int limit){
@@ -259,13 +261,14 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
         if(dead)return;for(Map.Entry<ImageView,Recs.Pick> e:recImages.entrySet()){Backdrop b=recs.backdrop(e.getValue());if(b!=null)e.getKey().setImageBitmap(e.getKey().getHeight()>dp(150)&&b.image!=null?b.image:b.wide!=null?b.wide:b.image);}
         for(Map.Entry<ImageView,WatchNext.Item> e:watchImages.entrySet()){WatchNext.Item it=e.getValue();Bitmap b=watchArt.get(it.pictureUri,it.pictureKey,it.bannerKey,it.pkg);if(b!=null)e.getKey().setImageBitmap(b);}
     }
-    void showAllApps(){select("Aplicativos");}
+    void showAllApps(){ArrayList<HomeApps.Item> items=new ArrayList<>(HomeApps.shelf(activity,false));items.addAll(HomeApps.others(activity));LinkedHashMap<String,HomeApps.Item> unique=new LinkedHashMap<>();for(HomeApps.Item it:items)if(it.kind==HomeApps.APP&&it.pkg!=null&&!it.pkg.equals(activity.getPackageName()))unique.putIfAbsent(it.pkg,it);ArrayList<HomeApps.Item> apps=new ArrayList<>(unique.values());apps.sort((x,y)->x.label.compareToIgnoreCase(y.label));showAppItems("Todos os apps",HomeApps.groupFolders(apps));}
+    private void showAppItems(String title,List<HomeApps.Item> items){if(items.isEmpty()){toast("Nenhum aplicativo disponível");return;}String[] labels=new String[items.size()];for(int i=0;i<labels.length;i++)labels[i]=items.get(i).label;new AlertDialog.Builder(activity,android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title).setItems(labels,(di,i)->{HomeApps.Item it=items.get(i);if(it.kind==HomeApps.FOLDER&&it.children!=null)showAppItems(it.label,it.children);else if(!HomeApps.open(activity,it,null))toast("Não foi possível abrir");}).setNegativeButton("Voltar",null).show();}
     void showInputs(){java.util.List<HomeApps.Item> list=HomeApps.orderedInputs(activity);String[] names=new String[list.size()];for(int i=0;i<names.length;i++)names[i]=list.get(i).label;new AlertDialog.Builder(activity).setTitle("Entradas").setItems(names,(d,i)->HomeApps.open(activity,list.get(i),null)).setNegativeButton("Fechar",null).show();}
-    void showRecents(){showAllApps();}
+    void showRecents(){toast("Aplicativos recentes ainda não integrados");}
     void reset(boolean animated){select("Início");tvHome.resetForHome();}
     boolean homeRemote(KeyEvent e){return section.equals("Início")&&tvHome.onRemote(e);}
     boolean onKey(KeyEvent e){if(homeRemote(e))return true;if(e.getKeyCode()==KeyEvent.KEYCODE_BACK&&!section.equals("Início")){if(e.getAction()==KeyEvent.ACTION_UP){select("Início");}return true;}return false;}
-    void resume(){active=true;startPackageObserver();tvHome.refreshApps(null);rebuildMenu();applyMenuMode();loadChannels();if(!section.equals("Início"))loadWatching();if(section.equals("Início"))tvHome.resume();firstResume=false;recs.refreshIfStale();handler.removeCallbacks(tick);handler.postDelayed(tick,60000);}
+    void resume(){active=true;startPackageObserver();tvHome.refreshApps(null);rebuildMenu();applyMenuMode();loadChannels();if(section.equals("Início"))tvHome.resume();firstResume=false;}
     void pause(){active=false;channelGeneration++;watchGeneration++;tvHome.pause();handler.removeCallbacks(tick);handler.removeCallbacks(refreshHome);}
     void destroy(){dead=true;stopPackageObserver();pause();tvHome.destroy();channelReader.shutdownNow();logoReader.shutdownNow();watchReader.shutdownNow();watchArt.close();logos.evictAll();handler.removeCallbacksAndMessages(null);if(getViewTreeObserver().isAlive())getViewTreeObserver().removeOnGlobalFocusChangeListener(focusWatcher);recs.removeListener(this);}
     public void onRecs(){if(dead||!active)return;handler.post(()->{if(dead||!active)return;if(section.equals("Início")){refreshTv();return;}if(section.equals("Filmes")||section.equals("Séries")){refreshArtwork();View focused=findFocus();if(!catalogStamp().equals(renderedCatalog)&&(focused==null||isInMenu(focused)||recImages.isEmpty()))render(false);}});}

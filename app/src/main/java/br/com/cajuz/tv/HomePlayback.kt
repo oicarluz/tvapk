@@ -41,7 +41,8 @@ class HomePlayback(private val activity: Activity) {
         PlaybackPolicy.State.FAILED->"Canal indisponível"
     }
     private val handler=Handler(Looper.getMainLooper())
-    private val worker=Executors.newSingleThreadExecutor()
+    private var channelIndex=ChannelIndex.empty()
+    internal fun setIndex(value:ChannelIndex){channelIndex=value}
     private val epgWorker=Executors.newSingleThreadExecutor()
     private var schedule:List<MainActivity.Programme> = emptyList()
     private var nextEpgCheck=0L
@@ -75,7 +76,7 @@ class HomePlayback(private val activity: Activity) {
         if(channel==null&&state==PlaybackPolicy.State.EMPTY)return
         serial++;mediaSerial++;cancelTimeout();cancelReconnect();player?.stop();channel=null;program=null;next=null;progress=0f;schedule=emptyList();ready=false;hasFrame=false;audioOnly=false;full=false;state=PlaybackPolicy.State.EMPTY
     }
-    fun destroy(){pause();destroyed=true;worker.shutdownNow();epgWorker.shutdownNow()}
+    fun destroy(){pause();destroyed=true;epgWorker.shutdownNow()}
     fun showFull(value:Boolean){full=value;applyVolume()}
     private fun applyVolume(){player?.volume=if(full||CajuzPrefs.yes(activity,"previewSound",false))1f else 0f}
     private fun cancelTimeout(){timeout?.let{handler.removeCallbacks(it)};timeout=null}
@@ -95,28 +96,18 @@ class HomePlayback(private val activity: Activity) {
         if(!active||destroyed)return
         val target=ChannelIdentity.key(c)
         if(!force&&vodTitle==null&&channel?.let{ChannelIdentity.key(it)}==target&&state!=PlaybackPolicy.State.LIBRARY_LOADING&&state!=PlaybackPolicy.State.EMPTY&&state!=PlaybackPolicy.State.FAILED)return
-        val generation=++serial
+        serial++
         mediaSerial++;cancelTimeout();cancelReconnect();player?.stop();vodTitle=null;channel=c;program=null;next=null;progress=0f;schedule=emptyList()
-        hasFrame=false;audioOnly=false
+        hasFrame=false;audioOnly=false;alternatives=emptyList();index=0
         if(!connected()){transition(PlaybackPolicy.State.OFFLINE);return}
         transition(PlaybackPolicy.State.CONNECTING)
-        worker.execute{
-            var options=listOf(c)
-            try {
-                val root=JSONObject(String(android.util.AtomicFile(File(activity.filesDir,"library.json")).readFully(),Charsets.UTF_8))
-                val hidden=Visibility.readSet(root,"hidden");val groups=Visibility.readSet(root,"hiddenGroups");val countries=Visibility.readSet(root,"hiddenCountries");val shown=Visibility.readSet(root,"shownChannels")
-                val found=ArrayList<MainActivity.Channel>();val src=root.getJSONArray("sources")
-                for(i in 0 until src.length()){val s=src.getJSONObject(i);if(!s.optBoolean("enabled",true))continue;val cs=s.getJSONArray("channels");for(j in 0 until cs.length()){val x=LivePreview.decode(s,cs.getJSONObject(j));if(ChannelIdentity.key(x)==target&&!Visibility.hidden(x,hidden,groups,countries,shown)&&MainActivity.http(x.url))found.add(x)}}
-                options=ChannelIdentity.order(activity,found)
-            }catch(_:Exception){options=emptyList()}
-            handler.post{if(active&&generation==serial){
-                alternatives=options;index=0
-                if(!connected())offline()
-                else if(options.isEmpty()){transition(PlaybackPolicy.State.FAILED)}
-                else startLive(options[0])
-            }}
-        }
+        // Index contains only enabled and visible sources from the last complete library read.
+        alternatives=ChannelIdentity.order(activity,channelIndex.alternatives(target));index=0
+        if(!connected())offline()
+        else if(alternatives.isEmpty())transition(PlaybackPolicy.State.FAILED)
+        else startLive(alternatives[0])
     }
+
     private fun checkNetwork(){
         if(channel==null||vodTitle!=null)return
         val online=connected()
@@ -134,7 +125,7 @@ class HomePlayback(private val activity: Activity) {
     }
     private fun obtainPlayer():ExoPlayer {
         player?.let{return it}
-        val ds=DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(10000).setReadTimeoutMs(15000).setUserAgent("CajuzTV/1.3")
+        val ds=DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(10000).setReadTimeoutMs(15000).setUserAgent("CajuzTV/1.4")
         val p=ExoPlayer.Builder(activity).setMediaSourceFactory(DefaultMediaSourceFactory(ds)).build()
         p.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true)
         p.addListener(object:Player.Listener{
@@ -181,7 +172,7 @@ class HomePlayback(private val activity: Activity) {
     }
     private fun playUri(url:String){
         val p=obtainPlayer();cancelTimeout();val token=++mediaSerial
-        applyVolume();p.setMediaItem(MediaItem.Builder().setUri(url).setMediaId(token.toString()).build());p.prepare();p.play();if(p.playbackState!=Player.STATE_READY)armTimeout(token)
+        applyVolume();p.trackSelectionParameters=p.trackSelectionParameters.buildUpon().clearOverrides().build();p.setMediaItem(MediaItem.Builder().setUri(url).setMediaId(token.toString()).build());p.prepare();p.play();if(p.playbackState!=Player.STATE_READY)armTimeout(token)
     }
     private fun failed(token:Int){
         handler.post{
@@ -191,7 +182,7 @@ class HomePlayback(private val activity: Activity) {
             if(vodTitle==null&&PlaybackPolicy.nextSource(CajuzPrefs.failover(activity),index,alternatives.size)){
                 player?.stop();startLive(alternatives[++index])
             }else{
-                player?.stop();transition(PlaybackPolicy.State.FAILED)
+                player?.stop();hasFrame=false;audioOnly=false;transition(PlaybackPolicy.State.FAILED)
             }
         }
     }

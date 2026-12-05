@@ -8,10 +8,11 @@ public final class HomeNavigation {
     public String getRow(){return row;}
     public String getItem(){return last.getOrDefault(row,"");}
     public void sync(Map<String,List<String>> ordered){
+        Map<String,List<String>> previous=new LinkedHashMap<>(rows);
         rows.clear();
         for(Map.Entry<String,List<String>> e:ordered.entrySet())if(!e.getValue().isEmpty()){
             List<String> items=new ArrayList<>(e.getValue());rows.put(e.getKey(),items);
-            if(!items.contains(last.get(e.getKey())))last.put(e.getKey(),items.get(0));
+            if(!items.contains(last.get(e.getKey()))){List<String> old=previous.get(e.getKey());int i=old==null?0:old.indexOf(last.get(e.getKey()));last.put(e.getKey(),items.get(Math.max(0,Math.min(items.size()-1,i))));}
         }
         if(!rows.containsKey(row))row=rows.containsKey("hero")?"hero":rows.keySet().stream().findFirst().orElse("hero");
     }

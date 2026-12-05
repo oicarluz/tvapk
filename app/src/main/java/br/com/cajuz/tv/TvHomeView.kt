@@ -46,6 +46,9 @@ import java.util.concurrent.Executors
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 class TvHomeView(private val activity:Activity,private val owner:CajuzHome):FrameLayout(activity){
     private val playback=HomePlayback(activity)
+    private var channelIndex=ChannelIndex.empty()
+    private var confirmDigits=false
+    private var controlAtDown=-1
     private var all by mutableStateOf<List<MainActivity.Channel>>(emptyList())
     private var favorites by mutableStateOf<List<MainActivity.Channel>>(emptyList())
     private var shelf by mutableStateOf<List<HomeApps.Item>>(emptyList())
@@ -65,9 +68,9 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         addView(compose,LayoutParams(-1,-1))
         compose.setContent{MaterialTheme{RenderHome()}}
     }
-    fun update(c:List<MainActivity.Channel>,f:List<MainActivity.Channel>,w:List<WatchNext.Item>,m:List<Recs.Pick>,s:List<Recs.Pick>,loaded:Boolean){
+    fun update(c:List<MainActivity.Channel>,f:List<MainActivity.Channel>,w:List<WatchNext.Item>,m:List<Recs.Pick>,s:List<Recs.Pick>,loaded:Boolean,index:ChannelIndex){
         if(dead)return
-        libraryLoaded=loaded;all=c.toList();favorites=f.toList();refreshApps(null);light=CajuzTheme.isLight(activity)
+        libraryLoaded=loaded;all=c;favorites=f;channelIndex=index;playback.setIndex(index);light=CajuzTheme.isLight(activity)
         cancelFocusTune();clearNumber();syncNavigation();navRevision++
         ensureChannel()
     }
@@ -113,6 +116,8 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
             nativeTop.map{item->HomeTile("top:"+item.key,item.label,{when(item.kind){
                 HomeApps.INPUTS->owner.showInputs()
                 HomeApps.SETTINGS->owner.tvSettings()
+                HomeApps.RECENTS->owner.showRecents()
+                HomeApps.ALL_APPS->owner.showAllApps()
                 else->if(!HomeApps.open(activity,item,null))owner.toast("Entrada ou aplicativo indisponível")
             }},nativeItem=item,symbol=item.symbol)}+
             (if(nativeTop.none{it.kind==HomeApps.SETTINGS})listOf(HomeTile("settings","Configurações",{owner.tvSettings()},symbol="settings"))else emptyList())
@@ -132,7 +137,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private fun resetNavigation(){cancelFocusTune();clearNumber();syncNavigation();navigation.go("hero");navRevision++}
     fun requestChannel(key:String){requestedChannel=key;hideControls();ensureChannel()}
     private fun hideControls(){controlTimeout?.let{remoteHandler.removeCallbacks(it)};controlTimeout=null;controls=-1}
-    private fun showControls(index:Int=0){controls=index;controlTimeout?.let{remoteHandler.removeCallbacks(it)};val task=Runnable{controls=-1;controlTimeout=null};controlTimeout=task;remoteHandler.postDelayed(task,PlayerControlPolicy.HIDE_MS)}
+    private fun showControls(index:Int=0){controls=index;controlTimeout?.let{remoteHandler.removeCallbacks(it)};val task=Runnable{if(pressedKey==0){controls=-1;controlTimeout=null}else showControls(controls)};controlTimeout=task;remoteHandler.postDelayed(task,PlayerControlPolicy.HIDE_MS)}
     private fun cancelFocusTune(){
         remotePolicy.cancel();pendingFocus?.let{remoteHandler.removeCallbacks(it)};pendingFocus=null
     }
@@ -165,7 +170,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private fun commitNumber(){
         val value=ChannelNumbers.parse(digits);clearNumber();cancelFocusTune()
         if(!libraryLoaded){feedback("Carregando canais…");return}
-        val target=all.firstOrNull{ChannelNumbers.number(activity,it)==value}
+        val target=channelIndex.byNumber(value)
         if(value<=0||target==null){feedback("Canal "+value+" indisponível");return}
         playback.tune(target);feedback("$value · "+target.name)
     }
@@ -178,7 +183,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     }
     private fun openFavorite(c:MainActivity.Channel){
         cancelFocusTune();clearNumber()
-        if(!libraryLoaded||all.none{ChannelIdentity.key(it)==ChannelIdentity.key(c)})return
+        if(!libraryLoaded||channelIndex.byKey(ChannelIdentity.key(c))==null)return
         playback.tune(c);playback.showFull(true)
     }
     private fun favoriteOptions(c:MainActivity.Channel){
@@ -199,17 +204,19 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         val key=e.keyCode
         val down=e.action==AndroidKey.ACTION_DOWN
         val up=e.action==AndroidKey.ACTION_UP
-        if(e.isCanceled){pressedKey=0;cancelFocusTune();clearNumber();return true}
+        if(e.isCanceled){pressedKey=0;confirmDigits=false;cancelFocusTune();clearNumber();return false}
         val digit=when(key){
             in AndroidKey.KEYCODE_0..AndroidKey.KEYCODE_9->key-AndroidKey.KEYCODE_0
             in AndroidKey.KEYCODE_NUMPAD_0..AndroidKey.KEYCODE_NUMPAD_9->key-AndroidKey.KEYCODE_NUMPAD_0
             else->-1
         }
         if(digit>=0){
+            if(playback.vodTitle!=null)return false
             if(down&&e.repeatCount==0){hideControls();pressedKey=0;enterDigit(digit)}
             return true
         }
         if(key==AndroidKey.KEYCODE_CHANNEL_UP||key==AndroidKey.KEYCODE_CHANNEL_DOWN){
+            if(playback.vodTitle!=null)return false
             if(down&&e.repeatCount==0){hideControls();pressedKey=0;clearNumber();cancelFocusTune();zap(if(key==AndroidKey.KEYCODE_CHANNEL_UP)1 else -1)}
             return true
         }
@@ -246,14 +253,16 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         }
         if(key==AndroidKey.KEYCODE_DPAD_CENTER||key==AndroidKey.KEYCODE_ENTER||key==AndroidKey.KEYCODE_NUMPAD_ENTER){
             if(down&&e.repeatCount==0){
-                cancelFocusTune();syncNavigation();pressedKey=key;pressedAt=e.eventTime;pressedRow=navigation.row;pressedItem=navigation.item
+                cancelFocusTune();syncNavigation();pressedKey=key;pressedAt=e.eventTime;pressedRow=navigation.row;pressedItem=navigation.item;controlAtDown=controls;confirmDigits=digits.isNotEmpty()
+                if(confirmDigits){pendingNumber?.let{remoteHandler.removeCallbacks(it)};pendingNumber=null}
+                else if(playback.full&&controls>=0)showControls(controls)
             }
             if(up){
                 if(pressedKey!=key)return true
                 pressedKey=0
-                if(digits.isNotEmpty()){commitNumber();return true}
+                if(confirmDigits){confirmDigits=false;if(digits.isNotEmpty())commitNumber();return true}
                 if(playback.full){
-                    if(controls<0)showControls() else{val chosen=controls;hideControls();activateControl(chosen)}
+                    if(controlAtDown<0){if(playback.state==PlaybackPolicy.State.FAILED||playback.state==PlaybackPolicy.State.OFFLINE)showPlaybackOptions()else showControls()} else{hideControls();activateControl(controlAtDown)}
                 }else if(pressedRow==navigation.row&&pressedItem==navigation.item){
                     val tile=tiles(pressedRow).firstOrNull{it.id==pressedItem}
                     if(tile!=null){if(e.eventTime-pressedAt>=RemoteNavigationPolicy.LONG_OK_MS&&tile.longClick!=null)tile.longClick.invoke()else tile.click.invoke()}
@@ -271,11 +280,11 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private fun ensureChannel(){
         if(!homeActive||!libraryLoaded)return
         val request=requestedChannel
-        if(request!=null){requestedChannel=null;val chosen=all.firstOrNull{ChannelIdentity.key(it)==request};if(chosen!=null){playback.tune(chosen);playback.showFull(true);return}else feedback("Canal indisponível ou oculto")}
+        if(request!=null){requestedChannel=null;val chosen=channelIndex.byKey(request);if(chosen!=null){playback.tune(chosen);playback.showFull(true);return}else feedback("Canal indisponível ou oculto")}
         if(all.isEmpty()){playback.clearChannel();return}
         if(playback.vodTitle!=null)return
         val c=playback.channel
-        val valid=c!=null&&all.any{ChannelIdentity.key(it)==ChannelIdentity.key(c)}
+        val valid=c!=null&&channelIndex.byKey(ChannelIdentity.key(c))!=null
         if(valid&&playback.state!=PlaybackPolicy.State.LIBRARY_LOADING)return
         val saved=activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).getString("last_identity","")
         val selected=PlaybackPolicy.startup(all,favorites,saved){ChannelIdentity.key(it)}
@@ -285,10 +294,8 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         cancelFocusTune();clearNumber()
         if(!libraryLoaded)return
         if(all.isEmpty()){feedback("Nenhum canal disponível");return}
-        val numbered=all.mapNotNull{c->ChannelNumbers.number(activity,c).takeIf{it>0}?.let{it to c}}.sortedBy{it.first}
         val current=ChannelNumbers.number(activity,playback.channel)
-        val n=RemoteNavigationPolicy.adjacent(numbered.map{it.first},current,delta)
-        val target=numbered.firstOrNull{it.first==n}?.second?:all.first()
+        val target=channelIndex.adjacent(current,delta)?:all.first()
         playback.tune(target)
     }
     private fun activateControl(index:Int){

@@ -49,7 +49,7 @@ import java.util.concurrent.Executors
     val p=LocalGlass.current
             val shape=RoundedCornerShape(if(playback.full)0.dp else TvTokens.playerRadius)
             val radiusPx=with(LocalDensity.current){TvTokens.playerRadius.toPx()}
-            Box(modifier.zIndex(5f).clip(shape).background(p.base)){
+            Box(modifier.zIndex(5f).clip(shape).background(Color.Black)){
                 AndroidView(factory={ctx->(LayoutInflater.from(ctx).inflate(R.layout.cajuz_home_player,null) as PlayerView).apply{isFocusable=false;isFocusableInTouchMode=false;descendantFocusability=android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS;useController=false;outlineProvider=object:android.view.ViewOutlineProvider(){override fun getOutline(view:android.view.View,outline:android.graphics.Outline){outline.setRoundRect(0,0,view.width,view.height,radiusPx)}}}},modifier=Modifier.fillMaxSize(),update={v->if(v.player!==playback.player)v.player=playback.player;v.resizeMode=playback.resizeMode;v.clipToOutline=!playback.full;v.invalidateOutline()})
                 if(!playback.hasFrame||playback.state==PlaybackPolicy.State.FAILED||playback.state==PlaybackPolicy.State.OFFLINE||playback.showBufferNotice){
                     val hasUsableFrame=playback.hasFrame
