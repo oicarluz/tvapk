@@ -71,7 +71,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
         TextView config=button("⚙  Configurações",()->select("Configurações"),section.equals("Configurações"));mark(config,"⚙  Configurações","⚙");add(menu,config,-1,42,0);
     }
     boolean tvSection(){return section.equals("Favoritos")||section.equals("TV ao vivo");}
-    void refreshTv(){if(tvHome!=null&&!dead&&section.equals("Início"))tvHome.update(channels,favChannels,watching,recs.now("movie"),recs.now("tv"));}
+    void refreshTv(){if(tvHome!=null&&!dead&&section.equals("Início"))tvHome.update(channels,favChannels,Collections.emptyList(),Collections.emptyList(),Collections.emptyList());}
     Bitmap tvWatchArt(WatchNext.Item item){return watchArt.get(item.pictureUri,item.pictureKey,item.bannerKey,item.pkg);}
     Bitmap tvRecArt(Recs.Pick p){Backdrop b=recs.backdrop(p);return b==null?null:b.image;}
     void tvSettings(){select("Configurações");}
@@ -122,8 +122,9 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
         switch(settingsPage){
           case "Tela inicial":
             settingChoice("Ao iniciar o launcher","startup","preview",new String[]{"preview","fullscreen","idle"},new String[]{"Último canal na Home","Último canal em tela cheia","Sem reprodução automática"});
-            settingToggle("Favoritos na Home","homeFavorites",true);settingToggle("Continue assistindo","homeWatching",true);settingToggle("Filmes na Home","homeMovies",true);settingToggle("Séries na Home","homeSeries",true);break;
+            break;
           case "Aparência":
+            settingChoice("Tema da Home","glassTheme","dark",new String[]{"dark","light"},new String[]{"Escuro · Preto e verde","Claro · Rosé e vermelho"});
             settingChoice("Menu lateral","menu","auto",new String[]{"auto","expanded","compact"},new String[]{"Recolher pelo foco","Sempre expandido","Sempre compacto"});
             settingChoice("Cor de destaque do launcher","accent","red",new String[]{"red","blue","green","purple"},new String[]{"Vermelho alaranjado","Azul","Verde","Roxo"});break;
           case "Listas IPTV":settingRow("Minhas listas","Ativar, desativar, importar, editar",()->iptv("Listas"));break;
@@ -297,7 +298,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     void reset(boolean animated){select("Início");}
     boolean homeRemote(KeyEvent e){return section.equals("Início")&&tvHome.onRemote(e);}
     boolean onKey(KeyEvent e){if(homeRemote(e))return true;if(e.getAction()==KeyEvent.ACTION_DOWN)live.cancelAutoFull();if(e.getKeyCode()==KeyEvent.KEYCODE_BACK&&!section.equals("Início")){if(e.getAction()==KeyEvent.ACTION_UP){if(section.equals("Configurações")&&!settingsPage.isEmpty()){settingsPage="";render(true);}else select("Início");}return true;}return false;}
-    void resume(){active=true;rebuildMenu();applyMenuMode();loadChannels();loadWatching();if(section.equals("Início"))tvHome.resume();else if(tvSection())live.resume(true,false);firstResume=false;recs.refreshIfStale();handler.removeCallbacks(tick);handler.postDelayed(tick,60000);}
+    void resume(){active=true;rebuildMenu();applyMenuMode();loadChannels();if(!section.equals("Início"))loadWatching();if(section.equals("Início"))tvHome.resume();else if(tvSection())live.resume(true,false);firstResume=false;recs.refreshIfStale();handler.removeCallbacks(tick);handler.postDelayed(tick,60000);}
     void pause(){if(phoneSetup!=null){phoneSetup.close();phoneSetup=null;}active=false;channelGeneration++;watchGeneration++;tvHome.pause();live.pause();handler.removeCallbacks(tick);handler.removeCallbacks(refreshHome);}
     void destroy(){dead=true;pause();tvHome.destroy();live.destroy();channelReader.shutdownNow();logoReader.shutdownNow();watchReader.shutdownNow();watchArt.close();logos.evictAll();handler.removeCallbacksAndMessages(null);if(getViewTreeObserver().isAlive())getViewTreeObserver().removeOnGlobalFocusChangeListener(focusWatcher);recs.removeListener(this);}
     public void onRecs(){if(dead||!active)return;handler.post(()->{if(dead||!active)return;if(section.equals("Início")){refreshTv();return;}if(section.equals("Filmes")||section.equals("Séries")){refreshArtwork();View focused=findFocus();if(!catalogStamp().equals(renderedCatalog)&&(focused==null||isInMenu(focused)||recImages.isEmpty()))render(false);}});}

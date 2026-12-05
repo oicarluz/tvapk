@@ -37,6 +37,7 @@ class HomePlayback(private val activity: Activity) {
     private val ticker=object:Runnable{override fun run(){if(active){updateProgram();handler.postDelayed(this,15000)}}}
     fun resume(){if(destroyed)return;active=true;handler.removeCallbacks(ticker);handler.post(ticker)}
     fun pause(){active=false;serial++;mediaSerial++;handler.removeCallbacksAndMessages(null);player?.release();player=null;ready=false;vodTitle=null;full=false;status="Conectando…"}
+    fun clearChannel(){serial++;mediaSerial++;player?.stop();channel=null;program=null;next=null;progress=0f;schedule=emptyList();ready=false;status="Selecione um canal";full=false}
     fun destroy(){pause();destroyed=true;worker.shutdownNow()}
     fun showFull(value:Boolean){full=value;player?.volume=if(value)1f else 0f}
     fun tune(c:MainActivity.Channel){

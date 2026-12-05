@@ -55,3 +55,7 @@ Home TV-first revisada com canvas proporcional a 720 unidades, cabeçalho sem ca
 
 ## Assinatura permanente — obrigatória
 O CI não publica APKs com chaves de debug temporárias. Configure o repository secret `CAJUZ_TV_SIGNING_CONFIG` com o JSON privado fornecido ao responsável pelo projeto. Não coloque a chave ou senha no repositório. A impressão digital pública do certificado foi fixada no workflow: `a4c522737cdb7510f5dc38f9dcd7b460ae8119aa637425009458d9dac1093f38`. O CI valida a assinatura antes de publicar o APK release. Após migrar uma única vez de uma instalação de debug (backup, launcher original, desinstalação, instalação do APK assinado e restauração), versões futuras com o mesmo applicationId, versionCode crescente e certificado poderão ser instaladas como atualizações. Não regenere a chave.
+
+
+## 1.2.0 — Liquid Glass
+Home em uma tela: player 16:9, programação atual/seguinte, favoritos, apps fixados. Temas rosé/vermelho e preto/verde com iluminação estática discreta e superfícies translúcidas de baixo custo, sem blur em tempo real. Tema alternável no cabeçalho e nas configurações, persistente no backup. Setas esquerda/direita trocam todos os canais visíveis quando o player está selecionado, cima/baixo alternam linhas, OK tela cheia e retorno sem reiniciar o stream. Ocultação em lote diretamente no cabeçalho de favoritos. Catálogos não aparecem na Home; telas administrativas anteriores preservadas. Assinatura permanente obrigatória.

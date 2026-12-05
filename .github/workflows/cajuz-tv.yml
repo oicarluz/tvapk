@@ -51,7 +51,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Cajuz-TV-test-results-1.1.1
+          name: Cajuz-TV-test-results-1.2.0
           path: app/build/test-results/testDebugUnitTest/
       - name: Sign release with permanent Cajuz TV certificate
         env:
@@ -84,8 +84,8 @@ jobs:
           mkdir -p dist
           bt="$ANDROID_HOME/build-tools/35.0.0"
           "$bt/zipalign" -f -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk "$temp/aligned.apk"
-          "$bt/apksigner" sign --ks "$temp/key.p12" --ks-type PKCS12 --ks-key-alias cajuz-tv --ks-pass env:KS_PASS --key-pass env:KS_PASS --out dist/Cajuz-TV-1.1.1-signed.apk "$temp/aligned.apk"
-          actual="$("$bt/apksigner" verify --print-certs dist/Cajuz-TV-1.1.1-signed.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+          "$bt/apksigner" sign --ks "$temp/key.p12" --ks-type PKCS12 --ks-key-alias cajuz-tv --ks-pass env:KS_PASS --key-pass env:KS_PASS --out dist/Cajuz-TV-1.2.0-signed.apk "$temp/aligned.apk"
+          actual="$("$bt/apksigner" verify --print-certs dist/Cajuz-TV-1.2.0-signed.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
           test "$actual" = "$EXPECTED_CERT_SHA256" || { echo "::error::Signing certificate mismatch; APK will not be published"; exit 1; }
           unset KS_PASS
       - name: Verify and checksum
@@ -97,6 +97,6 @@ jobs:
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: Cajuz-TV-1.1.1-signed
+          name: Cajuz-TV-1.2.0-signed
           path: dist/
           if-no-files-found: error

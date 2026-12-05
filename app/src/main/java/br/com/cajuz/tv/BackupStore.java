@@ -15,6 +15,7 @@ final class BackupStore {
     static final Set<String> BOOLS=new HashSet<>(Arrays.asList("homeFavorites","homeWatching","homeMovies","homeSeries","previewSound","failover"));
     static final Map<String,Set<String>> CHOICES=new HashMap<>();
     static {
+        CHOICES.put("glassTheme",new HashSet<>(Arrays.asList("dark","light")));
         CHOICES.put("seriesSource",new HashSet<>(Arrays.asList("apps","ramys","all")));
         CHOICES.put("movieSource",new HashSet<>(Arrays.asList("apps","ramys","all")));
         CHOICES.put("startup",new HashSet<>(Arrays.asList("preview","fullscreen","idle")));
