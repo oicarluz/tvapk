@@ -71,3 +71,7 @@ Inicialização automática com último canal visível, primeiro favorito ou pri
 
 ## 1.3.0-alpha3 — etapa 3/7
 Numeração lógica persistente por identidade de canal, usa tvg-chno/channel-number quando livre, preserva números ocultos e desativados, edição manual com validação de conflito. Backup compatível com formato anterior. EPG indexado em cache limitado, prioridade XMLTV da lista > fonte compartilhada > epg.pw Brasil (guia independente, disponibilidade não garantida); consulta pelo ID exato/associação manual, sem correspondência heurística. Renovação conforme intervalo configurado enquanto Home ativa, com espera de 15 minutos entre falhas. Sinopse, número, programa atual e seguinte. Teclas numéricas e ordenação de favoritos na etapa 4/5. Testes de alocação de números.
+
+
+## 1.3.0-alpha4 — etapa 4/7
+Zapping por foco após 400ms, cancelado em nova navegação, saída da fileira, diálogo, OK, mudança de biblioteca ou pausa. OK curto no favorito sintoniza e abre tela cheia, OK longo abre menu sem disparar nova sintonia pendente. CH+/CH− e setas no player percorrem números permanentes de canais visíveis; teclado numérico até seis dígitos, timeout de 1200ms e confirmação OK. Feedback para número inexistente. Ocultar em lote deixa o título e passa ao menu contextual/configurações. Foco inicial no player e memória de cada fileira preservados. Quatro testes unitários novos da política de zapping. Reordenação e ações diretas dos favoritos na etapa 5.

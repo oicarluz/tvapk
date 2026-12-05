@@ -64,17 +64,24 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     fun update(c:List<MainActivity.Channel>,f:List<MainActivity.Channel>,w:List<WatchNext.Item>,m:List<Recs.Pick>,s:List<Recs.Pick>,loaded:Boolean){
         if(dead)return
         libraryLoaded=loaded;all=c.toList();favorites=f.toList();pins=HomeApps.shelfPackages(activity).filter{HomeApps.launchIntent(activity.packageManager,it)!=null};light=CajuzPrefs.get(activity,"glassTheme","dark")=="light"
-        syncNavigation();navRevision++
+        cancelFocusTune();clearNumber();syncNavigation();navRevision++
         ensureChannel()
     }
     fun beginLibraryLoad(){libraryLoaded=false;playback.libraryLoading()}
     fun resume(){if(dead)return;homeActive=true;pressedKey=0;playback.resume();light=CajuzPrefs.get(activity,"glassTheme","dark")=="light";ensureChannel()}
-    fun pause(){homeActive=false;pressedKey=0;playback.pause()}
+    fun pause(){homeActive=false;pressedKey=0;cancelFocusTune();clearNumber();remoteHandler.removeCallbacksAndMessages(null);numberFeedback="";playback.pause()}
     fun destroy(){dead=true;pause();playback.destroy();compose.disposeComposition();imgCache.evictAll()}
     fun returnTop(){resetNavigation()}
-    fun resetForHome(){pressedKey=0;if(playback.full)playback.leaveFull(all);resetNavigation();ensureChannel()}
+    fun resetForHome(){pressedKey=0;cancelFocusTune();clearNumber();if(playback.full)playback.leaveFull(all);resetNavigation();ensureChannel()}
     private val navigation=HomeNavigation()
     private var navRevision by mutableIntStateOf(0)
+    private val remoteHandler=android.os.Handler(android.os.Looper.getMainLooper())
+    private val remotePolicy=RemoteNavigationPolicy()
+    private var pendingFocus:Runnable?=null
+    private var pendingNumber:Runnable?=null
+    private var digits by mutableStateOf("")
+    private var numberFeedback by mutableStateOf("")
+    private var numberFeedbackTask:Runnable?=null
     private var pressedKey=0
     private var pressedAt=0L
     private var pressedRow=""
@@ -83,8 +90,8 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private fun tiles(row:String):List<Tile> = when(row){
         "header"->listOf(Tile("search","Buscar canais",{owner.iptv("Buscar")}),Tile("inputs","Entradas HDMI",{owner.showInputs()}),Tile("network","Rede",{SafeLauncher.network(activity)}),Tile("theme","Alternar tema",{toggleTheme()}),Tile("settings","Configurações",{owner.tvSettings()}))
         "hero"->listOf(Tile("player","TV ao vivo",::openPlayer,{owner.iptv("Ao vivo")}))
-        "favorites"->listOf(Tile("fav-manage","Ocultar em lote",{owner.iptv("Visibilidade")}))+
-            favorites.distinctBy{ChannelIdentity.key(it)}.map{c->Tile("fav:"+ChannelIdentity.key(c),c.name,{playback.tune(c)},{owner.tvBulkFavorites()},channel=c)}+
+        "favorites"->
+            favorites.distinctBy{ChannelIdentity.key(it)}.map{c->Tile("fav:"+ChannelIdentity.key(c),c.name,{openFavorite(c)},{favoriteOptions(c)},channel=c)}+
             listOf(Tile("fav-add","Adicionar canais",{owner.iptv("Ao vivo")}))
         "apps"->pins.distinct().map{pkg->Tile("app:"+pkg,appLabel(pkg),{owner.openPackage(pkg)},{owner.pinMenu(pkg)},pkg=pkg)}+listOf(Tile("app-add","Fixar app",{owner.tvPin()}))
         else->emptyList()
@@ -92,34 +99,132 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private fun toggleTheme(){light=!light;CajuzPrefs.set(activity,"glassTheme",if(light)"light" else "dark")}
     private fun rows():List<String> = listOf("header","hero","favorites","apps")
     private fun syncNavigation(){navigation.sync(rows().associateWith{row->tiles(row).map{it.id}})}
-    private fun resetNavigation(){syncNavigation();navigation.go("hero");navRevision++}
+    private fun resetNavigation(){cancelFocusTune();clearNumber();syncNavigation();navigation.go("hero");navRevision++}
+    private fun cancelFocusTune(){
+        remotePolicy.cancel();pendingFocus?.let{remoteHandler.removeCallbacks(it)};pendingFocus=null
+    }
+    private fun clearNumber(){
+        pendingNumber?.let{remoteHandler.removeCallbacks(it)};pendingNumber=null;digits=""
+    }
+    private fun cancelNumberFeedback(){numberFeedbackTask?.let{remoteHandler.removeCallbacks(it)};numberFeedbackTask=null;numberFeedback=""}
+    private fun feedback(message:String){
+        cancelNumberFeedback();numberFeedback=message
+        val task=Runnable{numberFeedback="";numberFeedbackTask=null};numberFeedbackTask=task;remoteHandler.postDelayed(task,2200)
+    }
+    private fun selectedFavorite():MainActivity.Channel?{
+        if(navigation.row!="favorites")return null
+        val id=navigation.item
+        return favorites.firstOrNull{"fav:"+ChannelIdentity.key(it)==id}
+    }
+    private fun queueFocusTune(){
+        cancelFocusTune()
+        val c=selectedFavorite()?:return
+        val id=ChannelIdentity.key(c);val token=remotePolicy.focus(id)
+        val task=Runnable{
+            pendingFocus=null
+            val target=selectedFavorite()
+            if(homeActive&&!dead&&activity.hasWindowFocus()&&!playback.full&&pressedKey==0&&digits.isEmpty()&&target!=null&&remotePolicy.accept(token,ChannelIdentity.key(target))&&all.any{ChannelIdentity.key(it)==id}){
+                playback.tune(target)
+            }
+        }
+        pendingFocus=task;remoteHandler.postDelayed(task,RemoteNavigationPolicy.FOCUS_DELAY_MS)
+    }
+    private fun commitNumber(){
+        val value=ChannelNumbers.parse(digits);clearNumber();cancelFocusTune()
+        if(!libraryLoaded){feedback("Carregando canais…");return}
+        val target=all.firstOrNull{ChannelNumbers.number(activity,it)==value}
+        if(value<=0||target==null){feedback("Canal "+value+" indisponível");return}
+        playback.tune(target);feedback("$value · "+target.name)
+    }
+    private fun enterDigit(digit:Int){
+        cancelFocusTune();cancelNumberFeedback()
+        digits=RemoteNavigationPolicy.appendDigit(digits,digit)
+        pendingNumber?.let{remoteHandler.removeCallbacks(it)}
+        val task=Runnable{pendingNumber=null;if(homeActive&&!dead&&activity.hasWindowFocus())commitNumber()else clearNumber()}
+        pendingNumber=task;remoteHandler.postDelayed(task,RemoteNavigationPolicy.NUMBER_DELAY_MS)
+    }
+    private fun openFavorite(c:MainActivity.Channel){
+        cancelFocusTune();clearNumber()
+        if(!libraryLoaded||all.none{ChannelIdentity.key(it)==ChannelIdentity.key(c)})return
+        playback.tune(c);playback.showFull(true)
+    }
+    private fun favoriteOptions(c:MainActivity.Channel){
+        cancelFocusTune();clearNumber()
+        AlertDialog.Builder(activity).setTitle(c.name)
+            .setItems(arrayOf("Assistir em tela cheia","Gerenciar favoritos","Ocultar em lote","Editar canal"),{_,i->when(i){0->openFavorite(c);1->owner.iptv("Favoritos");2->owner.tvBulkFavorites();3->owner.iptv("Ao vivo")}})
+            .setNegativeButton("Voltar",null).show()
+    }
     fun onRemote(e:AndroidKey):Boolean{
         if(!homeActive||dead||!activity.hasWindowFocus())return false
         val key=e.keyCode
+        val down=e.action==AndroidKey.ACTION_DOWN
+        val up=e.action==AndroidKey.ACTION_UP
+        if(e.isCanceled){pressedKey=0;cancelFocusTune();clearNumber();return true}
+        val digit=when(key){
+            in AndroidKey.KEYCODE_0..AndroidKey.KEYCODE_9->key-AndroidKey.KEYCODE_0
+            in AndroidKey.KEYCODE_NUMPAD_0..AndroidKey.KEYCODE_NUMPAD_9->key-AndroidKey.KEYCODE_NUMPAD_0
+            else->-1
+        }
+        if(digit>=0){
+            if(down&&e.repeatCount==0){pressedKey=0;enterDigit(digit)}
+            return true
+        }
+        if(key==AndroidKey.KEYCODE_CHANNEL_UP||key==AndroidKey.KEYCODE_CHANNEL_DOWN){
+            if(down&&e.repeatCount==0){pressedKey=0;clearNumber();cancelFocusTune();zap(if(key==AndroidKey.KEYCODE_CHANNEL_UP)1 else -1)}
+            return true
+        }
         if(key==AndroidKey.KEYCODE_BACK){
-            if(e.action==AndroidKey.ACTION_UP){if(playback.full)playback.leaveFull(all);resetNavigation()}
+            if(up){
+                pressedKey=0;cancelFocusTune()
+                if(digits.isNotEmpty()){clearNumber();return true}
+                cancelNumberFeedback();if(playback.full)playback.leaveFull(all);resetNavigation()
+            }
             return true
         }
         val delta=when(key){AndroidKey.KEYCODE_DPAD_UP->-1;AndroidKey.KEYCODE_DPAD_DOWN->1;else->0}
         val horizontal=when(key){AndroidKey.KEYCODE_DPAD_LEFT->-1;AndroidKey.KEYCODE_DPAD_RIGHT->1;else->0}
         if(delta!=0||horizontal!=0){
-            if(e.action==AndroidKey.ACTION_DOWN){
-                if(playback.full){if(playback.vodTitle==null&&horizontal!=0&&e.repeatCount==0)zap(horizontal)}
-                else{syncNavigation();if(horizontal!=0&&navigation.row=="hero"){if(e.repeatCount==0)zap(horizontal)}else{if(delta!=0)navigation.vertical(delta)else navigation.horizontal(horizontal);navRevision++}}
+            if(down){
+                pressedKey=0;clearNumber();cancelNumberFeedback()
+                if(playback.full){
+                    cancelFocusTune()
+                    if(playback.vodTitle==null&&horizontal!=0&&e.repeatCount==0)zap(horizontal)
+                }else{
+                    syncNavigation()
+                    if(horizontal!=0&&navigation.row=="hero"){
+                        cancelFocusTune();if(e.repeatCount==0)zap(horizontal)
+                    }else{
+                        val row=navigation.row;val item=navigation.item
+                        if(delta!=0)navigation.vertical(delta)else navigation.horizontal(horizontal)
+                        if(row!=navigation.row||item!=navigation.item){navRevision++;queueFocusTune()}
+                    }
+                }
             }
             return true
         }
         if(key==AndroidKey.KEYCODE_DPAD_CENTER||key==AndroidKey.KEYCODE_ENTER||key==AndroidKey.KEYCODE_NUMPAD_ENTER){
-            if(e.action==AndroidKey.ACTION_DOWN&&e.repeatCount==0){syncNavigation();pressedKey=key;pressedAt=e.eventTime;pressedRow=navigation.row;pressedItem=navigation.item}
-            if(e.action==AndroidKey.ACTION_UP){
+            if(down&&e.repeatCount==0){
+                cancelFocusTune();syncNavigation();pressedKey=key;pressedAt=e.eventTime;pressedRow=navigation.row;pressedItem=navigation.item
+            }
+            if(up){
                 if(pressedKey!=key)return true
                 pressedKey=0
-                if(playback.full){if(playback.state==PlaybackPolicy.State.FAILED||playback.state==PlaybackPolicy.State.OFFLINE)showPlaybackOptions() else if(playback.vodTitle!=null)playback.player?.let{if(it.isPlaying)it.pause()else it.play()}else{playback.leaveFull(all);resetNavigation()}}
-                else{val tile=tiles(pressedRow).firstOrNull{it.id==pressedItem};if(tile!=null){if(e.eventTime-pressedAt>=500&&tile.longClick!=null)tile.longClick.invoke()else tile.click.invoke()}}
+                if(digits.isNotEmpty()){commitNumber();return true}
+                if(playback.full){
+                    if(playback.state==PlaybackPolicy.State.FAILED||playback.state==PlaybackPolicy.State.OFFLINE)showPlaybackOptions()
+                    else if(playback.vodTitle!=null)playback.player?.let{if(it.isPlaying)it.pause()else it.play()}
+                    else{playback.leaveFull(all);resetNavigation()}
+                }else if(pressedRow==navigation.row&&pressedItem==navigation.item){
+                    val tile=tiles(pressedRow).firstOrNull{it.id==pressedItem}
+                    if(tile!=null){if(e.eventTime-pressedAt>=RemoteNavigationPolicy.LONG_OK_MS&&tile.longClick!=null)tile.longClick.invoke()else tile.click.invoke()}
+                }
             }
             return true
         }
-        if(key==AndroidKey.KEYCODE_MENU&&navigation.row=="hero"&&!playback.full){if(e.action==AndroidKey.ACTION_UP)owner.iptv("Ao vivo");return true}
+        if(key==AndroidKey.KEYCODE_MENU&&!playback.full){
+            if(up){cancelFocusTune();clearNumber();if(navigation.row=="favorites")selectedFavorite()?.let{favoriteOptions(it)}?:owner.tvBulkFavorites() else if(navigation.row=="hero")owner.iptv("Ao vivo")}
+            return navigation.row=="hero"||navigation.row=="favorites"
+        }
         return false
     }
     private fun ensureChannel(){
@@ -134,11 +239,14 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         if(selected!=null){playback.tune(selected,true)}
     }
     private fun zap(delta:Int){
+        cancelFocusTune();clearNumber()
         if(!libraryLoaded)return
-        if(all.isEmpty()){owner.iptv("Listas");return}
-        val current=playback.channel?.let{ChannelIdentity.key(it)}
-        val i=all.indexOfFirst{ChannelIdentity.key(it)==current}
-        playback.tune(all[Math.floorMod(if(i<0){if(delta>0)0 else all.size-1}else i+delta,all.size)])
+        if(all.isEmpty()){feedback("Nenhum canal disponível");return}
+        val numbered=all.mapNotNull{c->ChannelNumbers.number(activity,c).takeIf{it>0}?.let{it to c}}.sortedBy{it.first}
+        val current=ChannelNumbers.number(activity,playback.channel)
+        val n=RemoteNavigationPolicy.adjacent(numbered.map{it.first},current,delta)
+        val target=numbered.firstOrNull{it.first==n}?.second?:all.first()
+        playback.tune(target)
     }
     private fun showPlaybackOptions(){
         val c=playback.channel
@@ -289,6 +397,12 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                         }
                     }
                 }
+                if(digits.isNotEmpty()||numberFeedback.isNotEmpty()){
+                    Column(Modifier.align(Alignment.TopEnd).padding(14.dp).background(Color.Black.copy(alpha=.86f),RoundedCornerShape(12.dp)).padding(horizontal=18.dp,vertical=10.dp)){
+                        Label(if(digits.isNotEmpty())digits else numberFeedback,size=if(digits.isNotEmpty())36.sp else 22.sp,color=Color.White,weight=FontWeight.SemiBold,lines=2)
+                        if(digits.isNotEmpty())Label("OK · Sintonizar",size=20.sp,color=Color.White)
+                    }
+                }
                 if(!playback.full)Box(Modifier.matchParentSize().border(if(currentRow=="hero")2.5.dp else 1.dp,if(currentRow=="hero")p.focus else p.edge,shape))
             }
         }
@@ -317,14 +431,14 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         val p=LocalGlass.current
         val focused=row==currentRow
         val fav=row=="favorites"
-        val rail=entries.filter{it.id!="fav-manage"}
+        val rail=entries
         val rowState=rememberLazyListState()
         val activeIndex=rail.indexOfFirst{it.id==currentItem}
         LaunchedEffect(focused,activeIndex,rail.size){if(focused&&activeIndex>=0){val visible=rowState.layoutInfo.visibleItemsInfo.firstOrNull{it.index==activeIndex};if(visible==null||visible.offset<0||visible.offset+visible.size>rowState.layoutInfo.viewportEndOffset)rowState.scrollToItem(activeIndex)}}
         Column(Modifier.fillMaxWidth()){
             Row(Modifier.fillMaxWidth().height(25.dp),verticalAlignment=Alignment.CenterVertically){
                 Label(if(fav)"Canais favoritos" else "Apps fixados",size=25.sp,weight=FontWeight.SemiBold)
-                if(fav){Spacer(Modifier.weight(1f));Glass(Modifier.height(25.dp),selected=focused&&currentItem=="fav-manage",utility=true){Label("Ocultar em lote",Modifier.align(Alignment.Center).padding(horizontal=14.dp),size=17.sp,weight=FontWeight.Medium)}}
+
             }
             Spacer(Modifier.height(5.dp))
             LazyRow(state=rowState,horizontalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(vertical=2.dp),userScrollEnabled=false){
