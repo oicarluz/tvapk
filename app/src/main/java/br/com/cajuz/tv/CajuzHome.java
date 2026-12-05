@@ -71,7 +71,8 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
         TextView config=button("⚙  Configurações",()->select("Configurações"),section.equals("Configurações"));mark(config,"⚙  Configurações","⚙");add(menu,config,-1,42,0);
     }
     boolean tvSection(){return section.equals("Favoritos")||section.equals("TV ao vivo");}
-    void refreshTv(){if(tvHome!=null&&!dead&&section.equals("Início"))tvHome.update(channels,favChannels,Collections.emptyList(),Collections.emptyList(),Collections.emptyList());}
+    private boolean channelLibraryReady=false;
+    void refreshTv(){if(tvHome!=null&&!dead&&section.equals("Início"))tvHome.update(channels,favChannels,Collections.emptyList(),Collections.emptyList(),Collections.emptyList(),channelLibraryReady);}
     Bitmap tvWatchArt(WatchNext.Item item){return watchArt.get(item.pictureUri,item.pictureKey,item.bannerKey,item.pkg);}
     Bitmap tvRecArt(Recs.Pick p){Backdrop b=recs.backdrop(p);return b==null?null:b.image;}
     void tvSettings(){select("Configurações");}
@@ -121,7 +122,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
         add(page,button("‹  Todas as configurações",()->{settingsPage="";render(true);},false),-1,40,10);
         switch(settingsPage){
           case "Tela inicial":
-            settingChoice("Ao iniciar o launcher","startup","preview",new String[]{"preview","fullscreen","idle"},new String[]{"Último canal na Home","Último canal em tela cheia","Sem reprodução automática"});
+            settingRow("Reprodução automática","Último canal válido na Home",()->toast("A reprodução automática faz parte do launcher"));
             break;
           case "Aparência":
             settingChoice("Tema da Home","glassTheme","dark",new String[]{"dark","light"},new String[]{"Escuro · Preto e verde","Claro · Rosé e vermelho"});
@@ -130,7 +131,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
           case "Listas IPTV":settingRow("Minhas listas","Ativar, desativar, importar, editar",()->iptv("Listas"));break;
           case "Visibilidade dos canais":settingRow("Ocultar canais em lote","Selecionar vários ou todos",()->iptv("Visibilidade"));settingRow("Canais ocultos","",()->iptv("Ocultos"));break;
           case "Reprodução":
-            settingToggle("Som na prévia da Home","previewSound",true);settingToggle("Trocar fonte quando falhar","failover",true);
+            settingToggle("Som na prévia da Home","previewSound",false);settingToggle("Trocar fonte quando falhar","failover",true);
             settingChoice("Proporção da imagem","resize","fit",new String[]{"fit","zoom","fill"},new String[]{"Original","Preencher com corte","Esticar"});break;
           case "Guia de programação":
             settingChoice("Intervalo de atualização ao abrir IPTV","epgHours","6",new String[]{"3","6","12","24"},new String[]{"3 horas","6 horas","12 horas","24 horas"});
@@ -147,7 +148,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             settingRow("Configurações do Android","",()->{try{activity.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));}catch(Exception e){toast("Configurações indisponíveis");}});break;
           case "Configurar pelo celular":settingRow("Iniciar sessão local","QR Code · 10 minutos",()->{if(phoneSetup!=null)phoneSetup.close();phoneSetup=new PhoneSetup(activity);phoneSetup.show();});hint("Celular e TV na mesma rede privada. Cada pedido exige aprovação na TV.");break;
           case "Backup e restauração":settingRow("Exportar ou restaurar backup","Arquivo local",()->iptv("Backup"));break;
-          case "Sobre o Cajuz TV":hint("Cajuz TV 1.3.0-alpha1 · launcher seguro\nBase Free My TV · MIT\nPlayer Media3 / ExoPlayer");
+          case "Sobre o Cajuz TV":hint("Cajuz TV 1.3.0-alpha2 · reprodução\nBase Free My TV · MIT\nPlayer Media3 / ExoPlayer");
             settingRow("Restaurar preferências visuais e de reprodução","Não altera listas e favoritos",()->new AlertDialog.Builder(activity).setTitle("Restaurar preferências do Cajuz?").setNegativeButton("Cancelar",null).setPositiveButton("Restaurar",(d,i)->{CajuzPrefs.prefs(activity).edit().clear().apply();rebuildMenu();applyMenuMode();render(true);}).show());break;
         }
     }
@@ -156,6 +157,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     boolean isDescendant(View v,View ancestor){for(ViewParent p=v.getParent();p!=null;p=p.getParent())if(p==ancestor)return true;return false;}
     void scheduleRefresh(){handler.removeCallbacks(refreshHome);handler.postDelayed(refreshHome,180);}
     void loadChannels(){
+        channelLibraryReady=false;if(tvHome!=null)tvHome.beginLibraryLoad();
         final int gen=++channelGeneration;
         channelReader.execute(()->{
             ArrayList<MainActivity.Channel> list=new ArrayList<>(), fav=new ArrayList<>();
@@ -175,7 +177,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
                 }
             }catch(Exception ignored){}
             final List<MainActivity.Channel> result=ChannelIdentity.collapse(activity,list),favorites=ChannelIdentity.collapse(activity,fav);
-            handler.post(()->{if(dead||!active||gen!=channelGeneration)return;channels=result;favChannels=favorites;if(section.equals("Início"))refreshTv();else if(tvSection())scheduleRefresh();});
+            handler.post(()->{if(dead||!active||gen!=channelGeneration)return;channels=result;favChannels=favorites;channelLibraryReady=true;if(section.equals("Início"))refreshTv();else if(tvSection())scheduleRefresh();});
         });
     }
     void channelRail(String title,List<MainActivity.Channel> items,int limit){

@@ -63,3 +63,7 @@ Home em uma tela: player 16:9, programação atual/seguinte, favoritos, apps fix
 
 ## 1.3.0-alpha1 — etapa 1/7: launcher seguro
 A atividade mantém HOME, DEFAULT, LEANBACK_LAUNCHER e singleTask. HOME retorna à tela principal e fecha tela cheia sem nova sintonização; BACK não finaliza a Home. Atalhos HDMI e rede. Seleção preferencial via Settings do Android, ADB explícito somente se houver launcher de retorno disponível. Desativação de pacotes e retomada forçada em jobs de boot/verify removidas. A recuperação ADB de versões antigas continua acessível com confirmação. Validação física de HOME, standby e HDMI depende do firmware TCL. Listas, favoritos, ocultação em lote e temas preservados. A chave permanente e applicationId não mudam. Reprodução e EPG avançados pertencem às próximas etapas.
+
+
+## 1.3.0-alpha2 — etapa 2/7
+Inicialização automática com último canal visível, primeiro favorito ou primeiro canal; espera da biblioteca antes de exibir vazio. Player único na Home/tela cheia; preferência de som aplicada (mudo por padrão). Estados de carregamento, ausência de conexão, erro e áudio sem vídeo; reconexão após retorno da rede, nova tentativa manual ou próximo canal. Limite de quatro fontes por tentativa, timeout de 25 segundos e invalidação de callbacks de mídias anteriores. Cache e leitura EPG separados da sintonização; atualização EPG ampliada na etapa 3. Testes unitários da política de inicialização e recuperação. Nenhum dado de listas/ocultações é removido.

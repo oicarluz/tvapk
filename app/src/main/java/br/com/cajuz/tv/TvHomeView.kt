@@ -52,7 +52,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private var light by mutableStateOf(CajuzPrefs.get(activity,"glassTheme","dark")=="light")
     private var homeActive=false
     private var dead=false
-    private var first=true
+    private var libraryLoaded=false
     private var topSignal by mutableIntStateOf(0)
     private val imgCache=object:android.util.LruCache<String,Bitmap>(8*1024*1024){override fun sizeOf(k:String,v:Bitmap)=v.byteCount}
     private val compose=ComposeView(activity)
@@ -61,12 +61,13 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         addView(compose,LayoutParams(-1,-1))
         compose.setContent{MaterialTheme{HomeScreen()}}
     }
-    fun update(c:List<MainActivity.Channel>,f:List<MainActivity.Channel>,w:List<WatchNext.Item>,m:List<Recs.Pick>,s:List<Recs.Pick>){
+    fun update(c:List<MainActivity.Channel>,f:List<MainActivity.Channel>,w:List<WatchNext.Item>,m:List<Recs.Pick>,s:List<Recs.Pick>,loaded:Boolean){
         if(dead)return
-        all=c.toList();favorites=f.toList();pins=HomeApps.shelfPackages(activity).filter{HomeApps.launchIntent(activity.packageManager,it)!=null};light=CajuzPrefs.get(activity,"glassTheme","dark")=="light"
+        libraryLoaded=loaded;all=c.toList();favorites=f.toList();pins=HomeApps.shelfPackages(activity).filter{HomeApps.launchIntent(activity.packageManager,it)!=null};light=CajuzPrefs.get(activity,"glassTheme","dark")=="light"
         syncNavigation();navRevision++
         ensureChannel()
     }
+    fun beginLibraryLoad(){libraryLoaded=false;playback.libraryLoading()}
     fun resume(){if(dead)return;homeActive=true;pressedKey=0;playback.resume();light=CajuzPrefs.get(activity,"glassTheme","dark")=="light";ensureChannel()}
     fun pause(){homeActive=false;pressedKey=0;playback.pause()}
     fun destroy(){dead=true;pause();playback.destroy();compose.disposeComposition();imgCache.evictAll()}
@@ -113,7 +114,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
             if(e.action==AndroidKey.ACTION_UP){
                 if(pressedKey!=key)return true
                 pressedKey=0
-                if(playback.full){if(playback.vodTitle!=null)playback.player?.let{if(it.isPlaying)it.pause()else it.play()}else{playback.leaveFull(all);resetNavigation()}}
+                if(playback.full){if(playback.state==PlaybackPolicy.State.FAILED||playback.state==PlaybackPolicy.State.OFFLINE)showPlaybackOptions() else if(playback.vodTitle!=null)playback.player?.let{if(it.isPlaying)it.pause()else it.play()}else{playback.leaveFull(all);resetNavigation()}}
                 else{val tile=tiles(pressedRow).firstOrNull{it.id==pressedItem};if(tile!=null){if(e.eventTime-pressedAt>=500&&tile.longClick!=null)tile.longClick.invoke()else tile.click.invoke()}}
             }
             return true
@@ -122,18 +123,38 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         return false
     }
     private fun ensureChannel(){
-        if(!homeActive)return
+        if(!homeActive||!libraryLoaded)return
         if(all.isEmpty()){playback.clearChannel();return}
-        val c=playback.channel
         if(playback.vodTitle!=null)return
-        if(c!=null&&all.any{ChannelIdentity.key(it)==ChannelIdentity.key(c)}&&playback.player!=null)return
-        val mode=CajuzPrefs.startup(activity);if(mode=="idle"&&c==null)return
+        val c=playback.channel
+        val valid=c!=null&&all.any{ChannelIdentity.key(it)==ChannelIdentity.key(c)}
+        if(valid&&playback.state!=PlaybackPolicy.State.LIBRARY_LOADING)return
         val saved=activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).getString("last_identity","")
-        val selected=all.firstOrNull{ChannelIdentity.key(it)==saved}?:favorites.firstOrNull()?:all.first()
-        playback.tune(selected);if(first&&mode=="fullscreen")playback.showFull(true);first=false
+        val selected=PlaybackPolicy.startup(all,favorites,saved){ChannelIdentity.key(it)}
+        if(selected!=null){playback.tune(selected,true)}
     }
-    private fun zap(delta:Int){if(all.isEmpty()){owner.iptv("Ao vivo");return};val list=all;val current=playback.channel?.let{ChannelIdentity.key(it)};val i=list.indexOfFirst{ChannelIdentity.key(it)==current};playback.tune(list[Math.floorMod(if(i<0){if(delta>0)0 else list.size-1}else i+delta,list.size)])}
-    private fun openPlayer(){if(playback.channel==null){if(all.isNotEmpty())playback.tune(favorites.firstOrNull()?:all.first())else owner.iptv("Ao vivo")}else playback.showFull(true)}
+    private fun zap(delta:Int){
+        if(!libraryLoaded)return
+        if(all.isEmpty()){owner.iptv("Listas");return}
+        val current=playback.channel?.let{ChannelIdentity.key(it)}
+        val i=all.indexOfFirst{ChannelIdentity.key(it)==current}
+        playback.tune(all[Math.floorMod(if(i<0){if(delta>0)0 else all.size-1}else i+delta,all.size)])
+    }
+    private fun showPlaybackOptions(){
+        val c=playback.channel
+        if(c==null){if(libraryLoaded)owner.iptv("Listas");return}
+        AlertDialog.Builder(activity).setTitle(playback.status)
+            .setItems(arrayOf("Tentar reconectar","Próximo canal","Configurações de rede"),{_,i->when(i){0->playback.retry();1->zap(1);2->SafeLauncher.network(activity)}})
+            .setNegativeButton("Voltar",null).show()
+    }
+    private fun openPlayer(){
+        when(playback.state){
+            PlaybackPolicy.State.LIBRARY_LOADING->Unit
+            PlaybackPolicy.State.EMPTY->owner.iptv("Listas")
+            PlaybackPolicy.State.OFFLINE,PlaybackPolicy.State.FAILED->showPlaybackOptions()
+            else->if(playback.channel!=null)playback.showFull(true)
+        }
+    }
     private fun appLabel(pkg:String):String=try{activity.packageManager.getApplicationLabel(activity.packageManager.getApplicationInfo(pkg,0)).toString()}catch(_:Exception){pkg}
     private fun drawableBitmap(d:Drawable,width:Int,height:Int):Bitmap{val b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);val canvas=Canvas(b);val ratio=minOf(width.toFloat()/d.intrinsicWidth.coerceAtLeast(1),height.toFloat()/d.intrinsicHeight.coerceAtLeast(1));val w=(d.intrinsicWidth.coerceAtLeast(1)*ratio).toInt().coerceAtLeast(1);val h=(d.intrinsicHeight.coerceAtLeast(1)*ratio).toInt().coerceAtLeast(1);d.setBounds((width-w)/2,(height-h)/2,(width+w)/2,(height+h)/2);d.draw(canvas);return b}
     private fun appBanner(pkg:String):Bitmap?{val key="app:"+pkg;imgCache.get(key)?.let{return it};return try{val pm=activity.packageManager;val banner=pm.getApplicationBanner(pkg);val result=if(banner!=null)drawableBitmap(banner,320,180) else drawableBitmap(pm.getApplicationIcon(pkg),112,112);imgCache.put(key,result);result}catch(_:Exception){null}}
@@ -235,7 +256,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
             val shape=RoundedCornerShape(if(playback.full)0.dp else 16.dp)
             Box(Modifier.offset(videoX,videoY).size(videoW,videoH).zIndex(5f).clip(shape).background(Color.Black)){
                 AndroidView(factory={ctx->(LayoutInflater.from(ctx).inflate(R.layout.cajuz_home_player,null) as PlayerView).apply{isFocusable=false;isFocusableInTouchMode=false;descendantFocusability=android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS;useController=false}},modifier=Modifier.fillMaxSize(),update={v->if(v.player!==playback.player)v.player=playback.player;v.resizeMode=CajuzPrefs.resize(activity)})
-                if(playback.channel!=null){
+                if(playback.channel!=null&&playback.ready&&playback.hasFrame){
                     Row(Modifier.align(Alignment.TopStart).padding(12.dp),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically){
                         val number=channelNumber(playback.channel)
                         if(number.isNotEmpty())Label(number,Modifier.background(Color.Black.copy(alpha=.60f),RoundedCornerShape(20.dp)).padding(horizontal=12.dp,vertical=5.dp),size=19.sp,color=Color.White,weight=FontWeight.SemiBold)
@@ -248,7 +269,26 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                         }
                     }
                 }
-                if(!playback.ready)Label(playback.status,Modifier.align(Alignment.Center).background(Color.Black.copy(alpha=.70f),RoundedCornerShape(10.dp)).padding(12.dp),color=Color.White,lines=2)
+                if(!playback.hasFrame||!playback.ready){
+                    val hasUsableFrame=playback.hasFrame
+                    Box(Modifier.matchParentSize().background(if(hasUsableFrame)Color.Black.copy(alpha=.44f) else p.base)){
+                        if(!hasUsableFrame)Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(p.base,p.glassTop))))
+                        Column(Modifier.align(Alignment.Center).fillMaxWidth(.84f).padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            val c=playback.channel
+                            if(c!=null&&c.logo.isNotBlank()&&!hasUsableFrame)RemoteImage(c.logo,Modifier.size(80.dp))
+                            if(c!=null)Label(c.name,size=24.sp,weight=FontWeight.SemiBold,lines=1,color=if(hasUsableFrame)Color.White else p.text)
+                            Label(playback.status,size=23.sp,weight=FontWeight.Medium,color=if(hasUsableFrame)Color.White else p.text,lines=2)
+                            val hint=when(playback.state){
+                                PlaybackPolicy.State.EMPTY->"OK · Configurar listas IPTV"
+                                PlaybackPolicy.State.OFFLINE,PlaybackPolicy.State.FAILED->"OK reconectar · ▶ próximo canal"
+                                PlaybackPolicy.State.LIBRARY_LOADING->"Carregando biblioteca"
+                                PlaybackPolicy.State.READY->if(playback.audioOnly)"Transmissão de áudio" else "Preparando vídeo"
+                                else->"Aguarde a transmissão"
+                            }
+                            Label(hint,color=if(hasUsableFrame)Color.White else p.secondary,size=20.sp,lines=2)
+                        }
+                    }
+                }
                 if(!playback.full)Box(Modifier.matchParentSize().border(if(currentRow=="hero")2.5.dp else 1.dp,if(currentRow=="hero")p.focus else p.edge,shape))
             }
         }
@@ -262,7 +302,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                 Column(Modifier.weight(1f)){Label(c?.name?:"TV ao vivo",size=27.sp,weight=FontWeight.SemiBold,lines=1);if(!c?.group.isNullOrBlank())Label(c!!.group,color=p.secondary,size=19.sp)}
             }
             Spacer(Modifier.height(3.dp))
-            Label(pr?.title?:if(c==null)"Escolher canal" else "Programação indisponível",size=32.sp,weight=FontWeight.SemiBold,lines=2)
+            Label(pr?.title?:if(c==null)playback.status else "Programação indisponível",size=32.sp,weight=FontWeight.SemiBold,lines=2)
             if(pr!=null){Label(time(pr.start)+" – "+time(pr.end),color=p.secondary);Meter(playback.progress,Modifier.fillMaxWidth())}
             Spacer(Modifier.weight(1f))
             playback.next?.let{next->Glass(Modifier.fillMaxWidth()){Column(Modifier.padding(horizontal=12.dp,vertical=8.dp)){Label("Depois",size=18.sp,color=p.secondary);Label(next.title,weight=FontWeight.Medium,lines=1);Label(time(next.start)+" – "+time(next.end),size=18.sp,color=p.secondary)}}}
