@@ -24,7 +24,7 @@ final class ChannelNumbers {
         Map<String,Integer> requested=new LinkedHashMap<>();for(MainActivity.Channel ch:channels){String k=ChannelIdentity.key(ch);requested.merge(k,ch.number,(a,b)->a>0?a:b);}
         Map<String,String> old=snapshot(c), next=assign(old,requested);
         if(next.equals(old))return;
-        SharedPreferences.Editor e=prefs(c).edit();for(Map.Entry<String,String> v:next.entrySet())if(!v.getValue().equals(old.get(v.getKey())))e.putString(v.getKey(),v.getValue());e.apply();
+        SharedPreferences.Editor e=prefs(c).edit();for(String key:old.keySet())if(!next.containsKey(key))e.remove(key);for(Map.Entry<String,String> v:next.entrySet())if(!v.getValue().equals(old.get(v.getKey())))e.putString(v.getKey(),v.getValue());e.apply();
     }
     static int number(Context c,MainActivity.Channel ch){return ch==null?0:parse(prefs(c).getString(ChannelIdentity.key(ch),""));}
     static synchronized boolean set(Context c,MainActivity.Channel ch,int n){

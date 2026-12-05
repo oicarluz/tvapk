@@ -43,6 +43,7 @@ class HomePlayback(private val activity: Activity) {
     private var schedule:List<MainActivity.Programme> = emptyList()
     private var nextEpgCheck=0L
     private var epgBusy=false
+    private var epgRequest=0
     private var alternatives:List<MainActivity.Channel> = emptyList()
     private var index=0
     private var serial=0
@@ -62,7 +63,7 @@ class HomePlayback(private val activity: Activity) {
     }catch(_:Exception){true}
     fun resume(){if(destroyed||active)return;active=true;applyVolume();handler.removeCallbacks(ticker);handler.removeCallbacks(networkTicker);handler.post(ticker);handler.post(networkTicker)}
     fun pause(){
-        active=false;serial++;mediaSerial++;cancelTimeout();cancelReconnect();handler.removeCallbacksAndMessages(null)
+        active=false;serial++;mediaSerial++;epgRequest++;epgBusy=false;nextEpgCheck=0L;cancelTimeout();cancelReconnect();handler.removeCallbacksAndMessages(null)
         val old=player;player=null;old?.release()
         ready=false;hasFrame=false;audioOnly=false;vodTitle=null;full=false;state=PlaybackPolicy.State.LIBRARY_LOADING
     }
@@ -151,14 +152,14 @@ class HomePlayback(private val activity: Activity) {
     }
     private fun loadGuide(c:MainActivity.Channel){
         if(!active||epgBusy||vodTitle!=null)return
-        epgBusy=true;nextEpgCheck=System.currentTimeMillis()+15*60000L
+        epgBusy=true;val request=++epgRequest;nextEpgCheck=System.currentTimeMillis()+15*60000L
         val generation=serial
         epgWorker.execute{
             val cached=runCatching{EpgStore.schedule(activity,c)}.getOrDefault(emptyList())
             handler.post{if(active&&serial==generation&&channel===c){schedule=cached;updateProgram()}}
             runCatching{EpgStore.refreshForChannel(activity,c)}
             val updated=runCatching{EpgStore.schedule(activity,c)}.getOrDefault(emptyList())
-            handler.post{epgBusy=false;if(active&&serial==generation&&channel===c){schedule=updated;updateProgram()}else if(active){nextEpgCheck=0L;channel?.let{loadGuide(it)}}}
+            handler.post{if(request!=epgRequest)return@post;epgBusy=false;if(active&&serial==generation&&channel===c){schedule=updated;updateProgram()}else if(active){nextEpgCheck=0L;channel?.let{loadGuide(it)}}}
         }
     }
     private fun armTimeout(token:Int){

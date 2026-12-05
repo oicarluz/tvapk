@@ -180,7 +180,7 @@ public class MainActivity extends Activity {
     if(list.isEmpty())note("Nenhum canal visível nas listas ativas.");
     add(content,button("Configurar fontes EPG",()->{tab="Listas";show();}),-1,42);
   }
-  void mapEpg(Channel c){ArrayList<String> ids=new ArrayList<>();for(String key:guide.keySet()){if(key.startsWith(c.source+"|")||key.startsWith(EpgStore.SHARED+"|")){String id=key.substring(key.indexOf('|')+1);if(!ids.contains(id))ids.add(id);}}
+  void mapEpg(Channel c){ArrayList<String> ids=new ArrayList<>();for(String key:guide.keySet()){if(key.startsWith(c.source+"|")||key.startsWith(EpgStore.SHARED+"|")||key.startsWith(EpgStore.BR+"|")){String id=key.substring(key.indexOf('|')+1);if(!ids.contains(id))ids.add(id);}}
     Collections.sort(ids);EditText search=new EditText(this);search.setSingleLine(true);search.setText(EpgStore.mapped(this,c));search.setHint("ID XMLTV");new AlertDialog.Builder(this).setTitle("Associar EPG · "+c.name).setView(search).setNeutralButton("Buscar IDs",(di,i)->ask("Buscar identificador XMLTV",c.name,q->{ArrayList<String> matches=new ArrayList<>();for(String id:ids)if(id.toLowerCase(Locale.ROOT).contains(q.toLowerCase(Locale.ROOT)))matches.add(id);if(matches.isEmpty()){toast("Nenhum identificador encontrado");return;}if(matches.size()>100)matches.subList(100,matches.size()).clear();choose("Identificador XMLTV",matches,id->{EpgStore.map(this,c,id);show();});})).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",(di,i)->{EpgStore.map(this,c,search.getText().toString().trim());if(!inPlayer)show();}).show();
   }
   void backupPage(){

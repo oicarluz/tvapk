@@ -37,7 +37,7 @@ final class EpgStore {
   }
   static void refreshForChannel(Context c,MainActivity.Channel ch){
     String sourceUrl="";
-    try{org.json.JSONArray arr=BackupStore.getLibrary(c).getJSONArray("sources");for(int i=0;i<arr.length();i++){org.json.JSONObject s=arr.getJSONObject(i);if(ch.source.equals(s.optString("id"))&&s.optBoolean("enabled",true)){sourceUrl=s.optString("epg");break;}}}catch(Exception ignored){}
+    try{org.json.JSONArray arr=new org.json.JSONObject(new String(new AtomicFile(new File(c.getFilesDir(),"library.json")).readFully(),java.nio.charset.StandardCharsets.UTF_8)).getJSONArray("sources");for(int i=0;i<arr.length();i++){org.json.JSONObject s=arr.getJSONObject(i);if(ch.source.equals(s.optString("id"))&&s.optBoolean("enabled",true)){sourceUrl=s.optString("epg");break;}}}catch(Exception ignored){}
     refresh(c,ch.source,sourceUrl);
     String id=mapped(c,ch);if(useful(read(c,ch.source).get(ch.source+"|"+id)))return;
     refresh(c,SHARED,url(c,SHARED));if(useful(read(c,SHARED).get(SHARED+"|"+id)))return;

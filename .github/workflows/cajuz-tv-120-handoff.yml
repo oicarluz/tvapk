@@ -1,4 +1,4 @@
-name: Cajuz TV 1.3.0-alpha3 final private signing handoff
+name: Cajuz TV 1.3.0-alpha3 EPG lifecycle private signing handoff
 on:
   push:
     branches: [cajuz-launcher]
