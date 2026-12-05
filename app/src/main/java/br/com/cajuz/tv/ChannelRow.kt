@@ -52,7 +52,7 @@ import java.util.concurrent.Executors
         else{
             val onAir=ready&&playing==ChannelIdentity.key(c)
             Column(Modifier.fillMaxSize().padding(horizontal=8.dp,vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                if(c.logo.isNotBlank())logo(c.logo,Modifier.weight(1f).fillMaxWidth().padding(top=if(onAir)12.dp else 0.dp))
+                if(c.logo.isNotBlank())logo(c.logo,Modifier.weight(1f).fillMaxWidth().padding(top=if(onAir)22.dp else 0.dp))
                 Label(c.name,size=20.sp,weight=FontWeight.Medium,lines=1)
             }
             if(onAir){

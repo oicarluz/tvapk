@@ -76,7 +76,8 @@ import java.util.concurrent.Executors
                     }
                     Label(tvTime(n.start)+" – "+tvTime(n.end),color=p.secondary)
                 }
-                Label(if(c==null)"OK · Adicionar canais" else if(playback.state==PlaybackPolicy.State.OFFLINE||playback.state==PlaybackPolicy.State.FAILED)"OK reconectar · ▶ próximo canal" else "OK tela cheia · ◀ ▶ canais",color=p.secondary,size=20.sp)
+                val hint=when(playback.state){PlaybackPolicy.State.EMPTY->"OK · Adicionar canais";PlaybackPolicy.State.LIBRARY_LOADING->"Preparando biblioteca";PlaybackPolicy.State.OFFLINE,PlaybackPolicy.State.FAILED->"OK reconectar · ▶ próximo canal";else->"OK tela cheia · ◀ ▶ canais"}
+                Label(hint,color=p.secondary,size=20.sp)
             }
         }
     }

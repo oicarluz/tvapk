@@ -49,7 +49,7 @@ import java.util.concurrent.Executors
     LaunchedEffect(focused,activeIndex,entries.size){
         if(focused&&activeIndex>=0){
             val v=listState.layoutInfo.visibleItemsInfo.firstOrNull{it.index==activeIndex}
-            if(v==null||v.offset<0||v.offset+v.size>listState.layoutInfo.viewportEndOffset)listState.scrollToItem(activeIndex)
+            if(v==null||v.offset<listState.layoutInfo.viewportStartOffset+listState.layoutInfo.beforeContentPadding||v.offset+v.size>listState.layoutInfo.viewportEndOffset-listState.layoutInfo.afterContentPadding)listState.scrollToItem(activeIndex)
         }
     }
     Column(Modifier.fillMaxWidth()){
@@ -65,7 +65,6 @@ import java.util.concurrent.Executors
 }
 @Composable internal fun BoxScope.UtilityCard(tile:HomeTile){
     Column(Modifier.fillMaxSize().padding(4.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-        Label(if(tile.id=="app-all")"▦" else "+",size=28.sp)
-        Label(tile.title,size=20.sp,lines=2)
+        Text((if(tile.id=="app-all")"▦ " else "+ ")+tile.title,color=LocalGlass.current.text,fontSize=20.sp,fontWeight=FontWeight.Medium,lineHeight=24.sp,maxLines=2,overflow=TextOverflow.Ellipsis,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
