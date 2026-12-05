@@ -129,6 +129,16 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         anchor="    private static final Map<String, int[]> TILE_STYLE = new HashMap<>();"
         assert anchor in t
         t=t.replace(anchor,anchor+"\n    static int[] cajuzTileStyle(String key) { return TILE_STYLE.get(key); }",1)
+    if p.name=="Backup.java":
+        # Share the original allowlisted snapshot builder with the complete Cajuz backup.
+        start=t.index("            JSONObject settings = new JSONObject();")
+        end=t.index("            File tmp = new File(f.getParentFile(), FILE + \".tmp\");",start)
+        snapshot=t[start:end]
+        t=t[:start]+"            JSONObject out = snapshot(c);\n"+t[end:]
+        anchor="    private static void fromBuild(JSONObject settings) throws JSONException {"
+        assert anchor in t
+        t=t.replace(anchor,"    static JSONObject snapshot(Context c) throws JSONException {\n"+snapshot+"            return out;\n    }\n\n"+anchor,1)
+        t=t.replace("return settings.length() + remote.length();","return out.getJSONObject(\"settings\").length()+ (out.optJSONObject(\"remoteKeys\")==null?0:out.getJSONObject(\"remoteKeys\").length());",1)
     if p.name=="SettingsActivity.java":
         # Extend the original Canvas settings view, including keyboard and TalkBack paths.
         def native(a,b):
@@ -200,6 +210,59 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         native('            y = drawComparison(c, y);\n            y = drawRecs(c, y + 26 * k);\n            drawNotices(c, y + 40 * k);','            drawNotices(c, y + 24 * k);')
         native('            } else if (focus == 0) {\n                if (busy()) return;\n                screen = HOME_CHOICE;\n                focus = freeActive() ? 0 : 1;\n                homeTaken = freeActive() && HomeMode.homeIsTheirs(getContext());','            } else if (focus == 0) {\n                if (busy()) return;\n                SafeLauncher.choose(activity);')
         native('return HomeMode.FREE.equals(state.optString("mode")) && !state.optBoolean("homeReverted");','return SafeLauncher.isDefault(activity);')
+        # Keep the native settings engine, but hide rows for the content removed from Cajuz.
+        # A common logical-index mapping must serve labels, values, focus, TalkBack and actions.
+        native("private String[] settingLabels() {","private String[] rawSettingLabels() {")
+        start=t.index("        private static int full(int shown) {")
+        end=t.index("        /** \"7:00 PM\"",start)
+        t=t[:start]+'''        private int rawCount(){return rawSettingLabels().length+(schedule()?0:2);}
+
+        private boolean cajuzSettingVisible(int row){
+            if(!schedule()&&(row==DARK_FROM_ROW||row==DARK_UNTIL_ROW))return false;
+            if(row==0||row==2||row==DARK_FROM_ROW||row==DARK_UNTIL_ROW||row==CLOCK_ROW||
+                row==SOUNDS_ROW||row==ANDROID_APPS_ROW||row==FOLDERS_ROW||row==BLUETOOTH_ROW||
+                row==RECENTS_ROW||row==LIVE_BUTTON_ROW||row==BURN_IN_ROW)return true;
+            return row==rawCount()-5||row==rawCount()-1;
+        }
+
+        private int full(int shown){
+            if(shown<0)return -1;
+            for(int row=0;row<rawCount();row++)if(cajuzSettingVisible(row)&&shown--==0)return row;
+            return -1;
+        }
+        private int shownRow(int logical){
+            if(logical<0||!cajuzSettingVisible(logical))return -1;
+            int shown=0;for(int row=0;row<logical;row++)if(cajuzSettingVisible(row))shown++;
+            return shown;
+        }
+        private String[] shown(String[] all){
+            List<String> out=new ArrayList<>();
+            for(int row=0;row<all.length;row++)if(cajuzSettingVisible(row))out.add(all[row]);
+            return out.toArray(new String[0]);
+        }
+        private String[] settingLabels(){
+            String[] raw=rawSettingLabels();
+            String[] logical=new String[rawCount()];
+            for(int i=0;i<raw.length;i++)logical[schedule()||i<DARK_FROM_ROW?i:i+2]=raw[i];
+            logical[logical.length-5]="Backup e restauração";
+            return shown(logical);
+        }
+
+'''+t[end:]
+        native("String[] v = new String[settingLabels().length + (schedule() ? 0 : 2)];","String[] v = new String[rawCount()];")
+        native("for (int i = COIN_ROWS; i < full(smallClockRow()); i++)","for (int i = COIN_ROWS; i < v.length-6; i++)")
+        native("v[full(smallClockRow())] = onOff(Prefs.cornerClock());","v[v.length-6] = onOff(Prefs.cornerClock());")
+        native('v[full(exportRow())] = "›";','v[v.length-5] = "›";')
+        native('v[full(importRow())] = "›";','v[v.length-4] = "›";')
+        native("return updatesRow() - 2;","return -1;")
+        native("return updatesRow() - 4;","return shownRow(rawCount()-5);")
+        native("return updatesRow() - 3;","return -1;")
+        native("return updatesRow() - 1;","return -1;")
+        native("return exportRow() - 1;","return -1;")
+        t=replace_method(t,"private void exportSettings() {",'''            activity.startActivity(new Intent(activity,MainActivity.class).putExtra("cajuz_tab","Backup").putExtra("from_settings",true));''')
+        t=replace_method(t,"private void askImport() {",'''            exportSettings();''')
+        t=t.replace("Backup IPTV","Backup e restauração")
+        t=t.replace('Ui.tr("OK saves your choices to a file. No keys go in it.")','"Exportar ou restaurar o launcher e o IPTV."')
         # Never offer an upstream APK under this fork's update action.
         t=replace_method(t,"private void updateNow() {",'''            say("Atualize apenas com um APK assinado do Cajuz TV.");''')
         t=replace_method(t,"private String updatesValue() {",'''            return "APK Cajuz TV";''')

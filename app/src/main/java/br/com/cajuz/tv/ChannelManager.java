@@ -46,7 +46,7 @@ final class ChannelManager {
         a.weighted(filters,a.button(a.vQuery.isEmpty()?"Buscar":"Buscar · "+a.vQuery,()->search()));
         a.weighted(filters,a.button("Regras",()->rulesMenu()));
         LinearLayout tools=a.row();bar.addView(tools);
-        summary=a.text("",15,GRAY);
+        summary=a.text("",15,a.GRAY);
         tools.addView(summary,new LinearLayout.LayoutParams(0,a.d(40),1));
         if(a.vOnlyFavorites||a.vScope!=null||!a.vSource.isEmpty()||!a.vCountry.isEmpty()||!a.vGroup.isEmpty()||!a.vQuery.isEmpty()){
             a.add(tools,a.button("Limpar filtros",()->{a.vOnlyFavorites=false;a.vScope=null;a.vSource="";a.vCountry="";a.vGroup="";a.vQuery="";selected.clear();a.show();}),-2,40);
@@ -55,22 +55,22 @@ final class ChannelManager {
         bulkButton=a.button("Em lote",()->{if(bulk)batchMenu();else{bulk=true;selected.clear();refresh(false);list.requestFocus();}});a.add(tools,bulkButton,-2,40);
         list=new ListView(a);list.setDividerHeight(a.d(4));list.setItemsCanFocus(false);list.setDrawSelectorOnTop(true);list.setCacheColorHint(Color.TRANSPARENT);
         StateListDrawable highlight=new StateListDrawable();
-        highlight.addState(new int[]{android.R.attr.state_pressed},a.shape(0x18ffffff,8,WHITE));
-        highlight.addState(new int[]{android.R.attr.state_focused},a.shape(0x00ffffff,8,WHITE));
-        highlight.addState(new int[]{},a.shape(0x00ffffff,8,WHITE));list.setSelector(highlight);
+        highlight.addState(new int[]{android.R.attr.state_pressed},a.shape(0x18ffffff,8,a.WHITE));
+        highlight.addState(new int[]{android.R.attr.state_focused},a.shape(0x00ffffff,8,a.WHITE));
+        highlight.addState(new int[]{},a.shape(0x00ffffff,8,a.WHITE));list.setSelector(highlight);
         root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         adapter=new BaseAdapter(){
             public int getCount(){return rows.size();}
             public Object getItem(int p){return rows.get(p);}
             public long getItemId(int p){return p;}
             public View getView(int pos,View recycled,android.view.ViewGroup parent){
-                TextView v=recycled instanceof TextView?(TextView)recycled:a.text("",17,WHITE);
+                TextView v=recycled instanceof TextView?(TextView)recycled:a.text("",17,a.WHITE);
                 MainActivity.Channel c=rows.get(pos);String key=ChannelIdentity.key(c);boolean h=a.isHidden(c);
                 v.setText((bulk?(selected.contains(key)?"☑  ":"☐  "):"")+c.name+"    ·    "+(h?"Oculto":"Visível")+(a.shownChannels.contains(key)&&!h?" · Exceção":"")+"    ·    "+a.countryLabel(Visibility.countryKey(c)));
                 v.setContentDescription(c.name+", "+(h?"oculto":"visível")+(bulk?(selected.contains(key)?", selecionado":", não selecionado"):""));
-                v.setTextColor(h?GRAY:WHITE);v.setSingleLine(true);v.setEllipsize(TextUtils.TruncateAt.END);
+                v.setTextColor(h?a.GRAY:a.WHITE);v.setSingleLine(true);v.setEllipsize(TextUtils.TruncateAt.END);
                 v.setPadding(a.d(14),0,a.d(14),0);v.setGravity(Gravity.CENTER_VERTICAL);v.setLayoutParams(new AbsListView.LayoutParams(-1,a.d(54)));
-                v.setBackground(a.shape(bulk&&selected.contains(key)?0xff314439:0xff272729,8,0));return v;
+                v.setBackground(a.shape(bulk&&selected.contains(key)?(a.lightTheme?0xffd3eadb:0xff314439):a.PANEL,8,0));return v;
             }
         };
         list.setAdapter(adapter);

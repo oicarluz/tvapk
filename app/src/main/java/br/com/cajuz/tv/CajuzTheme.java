@@ -9,10 +9,13 @@ final class CajuzTheme {
     static void migrate(Context c){
         SharedPreferences nativePrefs=c.getSharedPreferences("settings",Context.MODE_PRIVATE);
         SharedPreferences legacy=CajuzPrefs.prefs(c);
+        SharedPreferences migrations=c.getSharedPreferences("cajuz_migrations",Context.MODE_PRIVATE);
+        if(migrations.getBoolean("native_theme_v1",false))return;
         if(!nativePrefs.contains("theme")&&legacy.contains("glassTheme")){
             String v=legacy.getString("glassTheme","dark");
             Prefs.setTheme("light".equals(v)?"light":"dark");
         }
+        migrations.edit().putBoolean("native_theme_v1",true).apply();
     }
     static boolean isLight(Context c){
         migrate(c);

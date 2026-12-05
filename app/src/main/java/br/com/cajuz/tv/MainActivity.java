@@ -23,7 +23,9 @@ import java.util.regex.*;
 import java.util.zip.GZIPInputStream;
 
 public class MainActivity extends Activity {
-  static final int BG=0xff141416, PANEL=0xff272729, WHITE=0xfff5f5f7, GRAY=0xffababaf, RED=0xff65d89a;
+  int BG=0xff141416, PANEL=0xff272729, WHITE=0xfff5f5f7, GRAY=0xffababaf, RED=0xff65d89a;
+  boolean lightTheme=false;
+  void applyNativeTheme(){lightTheme=CajuzTheme.isLight(this);BG=lightTheme?0xffebebf0:0xff141416;PANEL=lightTheme?0xffffffff:0xff272729;WHITE=lightTheme?0xff1d1d1f:0xfff5f5f7;GRAY=lightTheme?0xff6e6e73:0xffababaf;RED=lightTheme?0xff267c51:0xff65d89a;}
   static final int PICK_M3U=21, PICK_EPG=22, EXPORT_BACKUP=31, IMPORT_BACKUP=32;
   final ExecutorService io=Executors.newSingleThreadExecutor();
   final ExecutorService logos=new ThreadPoolExecutor(2,2,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(96),new ThreadPoolExecutor.DiscardPolicy());
@@ -44,7 +46,7 @@ public class MainActivity extends Activity {
   static class Programme {String title,desc; long start,end;}
   static class Parsed {ArrayList<Channel> channels=new ArrayList<>();String epg="";}
   int d(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
-  @Override public void onCreate(Bundle b){super.onCreate(b); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); load(); seedDefaults(); seedRequestedLists(); migrateIdentity(); ensureChannelNumbers(); String requested=getIntent().getStringExtra("cajuz_tab");if(requested!=null)tab=requested;if(tab.equals("Início"))tab="Ao vivo";if(tab.equals("Visibilidade")||tab.equals("Ocultos")){resetVisibility(tab.equals("Ocultos")?"Ocultos":"Todos");vOnlyFavorites=getIntent().getBooleanExtra("bulk_favorites",false);vActiveOnly=vOnlyFavorites;}show(); String requestedChannel=getIntent().getStringExtra("cajuz_channel");if(requestedChannel!=null){outer:for(Source source:sources)if(source.enabled)for(Channel c:source.channels)if((requestedChannel.equals(c.key())||requestedChannel.equals(ChannelIdentity.key(c)))&&!isHidden(c)){play(c);break outer;}} if(handlePhoneRequest()||tab.equals("Backup"))return; refreshAllEpg(false); for(Source source:sources){if(source.enabled && source.channels.isEmpty() && http(source.url)){importList(source.url,null,source);break;}}}
+  @Override public void onCreate(Bundle b){super.onCreate(b); Ui.init(this); applyNativeTheme(); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); load(); seedDefaults(); seedRequestedLists(); migrateIdentity(); ensureChannelNumbers(); String requested=getIntent().getStringExtra("cajuz_tab");if(requested!=null)tab=requested;if(tab.equals("Início"))tab="Ao vivo";if(tab.equals("Visibilidade")||tab.equals("Ocultos")){resetVisibility(tab.equals("Ocultos")?"Ocultos":"Todos");vOnlyFavorites=getIntent().getBooleanExtra("bulk_favorites",false);vActiveOnly=vOnlyFavorites;}show(); String requestedChannel=getIntent().getStringExtra("cajuz_channel");if(requestedChannel!=null){outer:for(Source source:sources)if(source.enabled)for(Channel c:source.channels)if((requestedChannel.equals(c.key())||requestedChannel.equals(ChannelIdentity.key(c)))&&!isHidden(c)){play(c);break outer;}} if(handlePhoneRequest()||tab.equals("Backup"))return; refreshAllEpg(false); for(Source source:sources){if(source.enabled && source.channels.isEmpty() && http(source.url)){importList(source.url,null,source);break;}}}
   boolean handlePhoneRequest(){
     Intent i=getIntent();String action=i.getStringExtra("phone_action");if(action==null)return false;i.removeExtra("phone_action");
     String value=i.getStringExtra("phone_value"),id=i.getStringExtra("phone_id"),mode=i.getStringExtra("phone_mode");
@@ -57,7 +59,7 @@ public class MainActivity extends Activity {
   LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
   LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
   GradientDrawable shape(int c,int radius,int stroke){GradientDrawable g=new GradientDrawable();g.setColor(c);g.setCornerRadius(d(radius));if(stroke!=0)g.setStroke(d(2),stroke);return g;}
-  StateListDrawable states(){StateListDrawable s=new StateListDrawable();s.addState(new int[]{android.R.attr.state_focused},shape(0xff3a3a3c,12,WHITE));s.addState(new int[]{},shape(PANEL,12,0));return s;}
+  StateListDrawable states(){StateListDrawable s=new StateListDrawable();s.addState(new int[]{android.R.attr.state_focused},shape(lightTheme?0xffd1d1d6:0xff3a3a3c,12,WHITE));s.addState(new int[]{},shape(PANEL,12,0));return s;}
   void focus(View v){v.setFocusable(true);v.setClickable(true);v.setBackground(states());}
   TextView button(String label,Runnable run){TextView t=text(label,16,WHITE);t.setPadding(d(12),d(8),d(12),d(8));focus(t);
     StateListDrawable state=new StateListDrawable();state.addState(new int[]{android.R.attr.state_focused},shape(WHITE,12,WHITE));state.addState(new int[]{},shape(PANEL,12,0));t.setBackground(state);
@@ -66,7 +68,7 @@ public class MainActivity extends Activity {
   void title(String s){TextView t=text(s,23,WHITE);t.setTypeface(null,Typeface.BOLD);add(content,t,-1,42);}
   void note(String s){TextView t=text(s,14,GRAY);t.setPadding(0,0,0,d(12));add(content,t,-1,-2);}
   void show(){
-    groupOpen=false;
+    applyNativeTheme();groupOpen=false;
     root=column();root.setGravity(Gravity.TOP);root.setBackgroundColor(BG);setContentView(root);
     root.setPadding(d(24),d(14),d(24),d(10));
     LinearLayout header=row();header.setGravity(Gravity.CENTER_VERTICAL);
@@ -134,11 +136,11 @@ public class MainActivity extends Activity {
   void groupPage(String name,List<Channel> channels,int page){groupOpen=true;content.removeAllViews();title(name+" • "+channels.size());LinearLayout controls=row();add(content,controls,-1,-2);add(controls,button("Voltar",()->show()),100,42);add(controls,button("Ocultar em lote",()->openBulk(channels)),-2,42);int limit=24,last=Math.max(0,(channels.size()-1)/limit);add(controls,button("‹",()->{if(page>0)groupPage(name,channels,page-1);}),60,42);add(controls,text((page+1)+"/"+(last+1),14,GRAY),-2,42);add(controls,button("›",()->{if(page<last)groupPage(name,channels,page+1);}),60,42);LinearLayout r=null;int n=0;for(int i=page*limit;i<Math.min(channels.size(),(page+1)*limit);i++){Channel c=channels.get(i);if(n++%4==0){r=row();r.setGravity(Gravity.TOP);add(content,r,-1,-2);}add(r,card(c),170,142);}scroll.scrollTo(0,0);controls.getChildAt(0).requestFocus();}
   View card(Channel c){
     LinearLayout l=column();l.setPadding(d(9),d(8),d(9),d(8));focus(l);
-    FrameLayout image=new FrameLayout(this);image.setBackground(shape(0xff292b35,7,0));l.addView(image,new LinearLayout.LayoutParams(-1,d(66)));
+    FrameLayout image=new FrameLayout(this);image.setBackground(shape(PANEL,7,0));l.addView(image,new LinearLayout.LayoutParams(-1,d(66)));
     TextView initial=text(c.name.isEmpty()?"TV":c.name.substring(0,Math.min(2,c.name.length())).toUpperCase(Locale.ROOT),26,GRAY);initial.setGravity(Gravity.CENTER);image.addView(initial,new FrameLayout.LayoutParams(-1,-1));
     ImageView iv=new ImageView(this);iv.setScaleType(ImageView.ScaleType.FIT_CENTER);image.addView(iv,new FrameLayout.LayoutParams(-1,-1));loadLogo(c.logo,iv);
     TextView name=text(c.name,15,WHITE);name.setMaxLines(1);name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setTypeface(null,Typeface.BOLD);l.addView(name,new LinearLayout.LayoutParams(-1,d(26)));
-    Programme p=current(c);TextView now=text(p==null?"Sem programação":p.title,12,p==null?GRAY:0xffd1d1d6);now.setMaxLines(1);now.setEllipsize(android.text.TextUtils.TruncateAt.END);l.addView(now,new LinearLayout.LayoutParams(-1,d(19)));
+    Programme p=current(c);TextView now=text(p==null?"Sem programação":p.title,12,p==null?GRAY:WHITE);now.setMaxLines(1);now.setEllipsize(android.text.TextUtils.TruncateAt.END);l.addView(now,new LinearLayout.LayoutParams(-1,d(19)));
     if(p!=null){ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(100);bar.setProgress((int)Math.max(0,Math.min(100,100*(System.currentTimeMillis()-p.start)/Math.max(1,p.end-p.start))));bar.setProgressTintList(ColorStateList.valueOf(RED));l.addView(bar,new LinearLayout.LayoutParams(-1,d(4)));}
     l.setOnClickListener(v->{if(isHidden(c))options(c);else play(c);});l.setOnLongClickListener(v->{options(c);return true;});l.setOnKeyListener((v,k,event)->{if(k==KeyEvent.KEYCODE_MENU&&event.getAction()==KeyEvent.ACTION_UP){options(c);return true;}return false;});return l;
   }
@@ -187,7 +189,7 @@ public class MainActivity extends Activity {
       boolean has=false;long cursor=start;
       for(Programme p:schedule(c)){if(p.end<=start||p.start>=end)continue;long a=Math.max(cursor,Math.max(start,p.start)),b=Math.min(end,p.end);if(b<=a)continue;has=true;cursor=b;
         int x=d((float)(a-start)/1800000f*(timeWidth+10)),w=Math.max(d(8),d((float)(b-a)/1800000f*(timeWidth+10))-d(4));
-        TextView cell=button(hour.format(new Date(p.start))+"  "+p.title,()->new AlertDialog.Builder(this).setTitle(p.title).setMessage(hour.format(new Date(p.start))+" – "+hour.format(new Date(p.end))+(p.desc==null?"":"\n\n"+p.desc)).setPositiveButton("Assistir",(di,k)->play(c)).setNegativeButton("Fechar",null).show());cell.setTextSize(13);cell.setMaxLines(2);cell.setEllipsize(android.text.TextUtils.TruncateAt.END);if(p.start<=now&&p.end>now)cell.setTextColor(0xff8ad2aa);
+        TextView cell=button(hour.format(new Date(p.start))+"  "+p.title,()->new AlertDialog.Builder(this).setTitle(p.title).setMessage(hour.format(new Date(p.start))+" – "+hour.format(new Date(p.end))+(p.desc==null?"":"\n\n"+p.desc)).setPositiveButton("Assistir",(di,k)->play(c)).setNegativeButton("Fechar",null).show());cell.setTextSize(13);cell.setMaxLines(2);cell.setEllipsize(android.text.TextUtils.TruncateAt.END);if(p.start<=now&&p.end>now)cell.setTypeface(null,Typeface.BOLD);
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w,-1);lp.leftMargin=x;timeline.addView(cell,lp);
       }
       if(!has){TextView empty=button("Sem programação · associar canal",()->mapEpg(c));timeline.addView(empty,new FrameLayout.LayoutParams(d(360),-1));}
@@ -200,10 +202,10 @@ public class MainActivity extends Activity {
   }
   void backupPage(){
     title("Backup e restauração");
-    note("Listas, canais, favoritos, ocultação, preferências de reprodução, aparência e associações EPG. Não inclui guias XMLTV em cache nem credenciais dos serviços de streaming.");
+    note("Listas IPTV, canais, favoritos, regras e exceções, numeração, reprodução, tema, apps fixados e preferências compatíveis do launcher. Não inclui cache EPG nem chaves de serviços de streaming.");
     add(content,button("Exportar backup",()->new AlertDialog.Builder(this).setTitle("Exportar arquivo de backup?").setMessage("O arquivo não é criptografado. URLs de IPTV e EPG podem conter credenciais. Guarde em local privado.").setNegativeButton("Cancelar",null).setPositiveButton("Exportar",(d,i)->chooseBackupFile(true)).show()),-1,52);
     add(content,button("Restaurar backup",()->chooseBackupFile(false)),-1,52);
-    note("A restauração substitui os dados e as preferências do Cajuz. Exporte uma cópia antes. Não desinstale o app se ainda não tiver conferido seu backup.");
+    note("A restauração completa substitui a biblioteca e as preferências incluídas no arquivo. Backups antigos sem launcher preservam as configurações nativas. Exporte uma cópia antes. Não desinstale o app se ainda não tiver conferido seu backup.");
   }
   void chooseBackupFile(boolean export){
     if(busy){toast("Aguarde a operação atual");return;}
@@ -217,14 +219,14 @@ public class MainActivity extends Activity {
   void importBackup(Uri u){
     if(busy)return;busy=true;ProgressDialog progress=backupProgress("Validando backup…");
     io.execute(()->{BackupStore.Data data=null;try(InputStream in=getContentResolver().openInputStream(u)){data=BackupStore.read(in);}catch(Exception ignored){}final BackupStore.Data ready=data;runOnUiThread(()->{busy=false;if(isDestroyed()||isFinishing())return;progress.dismiss();if(ready==null){toast("Backup inválido, incompatível ou muito grande. Nenhuma alteração aplicada.");return;}
-      new AlertDialog.Builder(this).setTitle("Substituir os dados atuais?").setMessage(ready.countSources+" listas · "+ready.countChannels+" entradas\n\nA restauração substitui suas listas, canais e preferências atuais. Os guias EPG locais não fazem parte do arquivo. Confirme somente após guardar seu backup atual.").setNegativeButton("Cancelar",null).setPositiveButton("Restaurar",(d,i)->applyBackup(ready)).show();
+      new AlertDialog.Builder(this).setTitle("Substituir os dados atuais?").setMessage(ready.nativeOnly?"Este arquivo contém apenas configurações do Free My TV. As listas IPTV serão preservadas.":ready.countSources+" listas · "+ready.countChannels+" entradas\n\n"+(ready.nativeSettings==null?"Configurações IPTV serão substituídas; o launcher será preservado.":"Configurações IPTV e preferências compatíveis do launcher serão substituídas.")+"\n\nConfirme após guardar seu backup atual.").setNegativeButton("Cancelar",null).setPositiveButton("Restaurar",(d,i)->applyBackup(ready)).show();
     });});
   }
   void applyBackup(BackupStore.Data data){
     if(busy)return;busy=true;ProgressDialog progress=backupProgress("Restaurando backup…");
     io.execute(()->{boolean ok=false;try{BackupStore.restore(this,data);ok=true;}catch(Exception ignored){}final boolean success=ok;runOnUiThread(()->{busy=false;if(isDestroyed()||isFinishing())return;progress.dismiss();if(!success){toast("Falha na restauração. Confira os dados antes de continuar.");return;}
       // End this activity rather than letting a stale in-memory library overwrite the restored file.
-      toast("Backup restaurado. Abra o IPTV novamente para atualizar os guias.");finish();
+      toast(data.nativeOnly?"Configurações do launcher restauradas.":"Backup restaurado. Abra o IPTV novamente para atualizar os guias.");finish();
     });});
   }
   void lists(){title("Minhas listas");note("M3U / M3U8 • XMLTV • dados armazenados no dispositivo");

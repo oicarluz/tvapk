@@ -24,7 +24,7 @@ final class BackupStore {
         CHOICES.put("resize",new HashSet<>(Arrays.asList("fit","zoom","fill")));
         CHOICES.put("epgHours",new HashSet<>(Arrays.asList("3","6","12","24")));
     }
-    static final class Data {JSONObject library,preferences;int countSources,countChannels;}
+    static final class Data {JSONObject library,preferences,nativeSettings;int countSources,countChannels;boolean nativeOnly;}
     static AtomicFile library(Context c){return new AtomicFile(new File(c.getFilesDir(),"library.json"));}
     static JSONObject getLibrary(Context c)throws Exception{
         AtomicFile f=library(c);if(!f.getBaseFile().exists())return new JSONObject().put("sources",new JSONArray()).put("hidden",new JSONArray()).put("favorites",new JSONArray()).put("hiddenGroups",new JSONArray()).put("hiddenCountries",new JSONArray()).put("shownChannels",new JSONArray());
@@ -46,7 +46,7 @@ final class BackupStore {
         return name.equals("cajuz_sources")&&(key.startsWith("channel:")||key.contains("|"));
     }
     static void exportTo(Context c,OutputStream raw)throws Exception{
-        JSONObject body=new JSONObject().put("format","cajuz-tv-backup").put("version",1).put("library",getLibrary(c)).put("preferences",preferences(c));
+        JSONObject body=new JSONObject().put("format","cajuz-tv-backup").put("version",2).put("library",getLibrary(c)).put("preferences",preferences(c)).put("launcher",Backup.snapshot(c));
         byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);if(bytes.length>LIMIT)throw new IOException("Backup excede o limite");
         try(GZIPOutputStream out=new GZIPOutputStream(raw)){out.write(bytes);}
     }
@@ -57,8 +57,11 @@ final class BackupStore {
     static String string(JSONObject o,String key,int limit)throws Exception{Object v=o.get(key);if(!(v instanceof String)||((String)v).length()>limit)throw new IOException("Campo inválido");return (String)v;}
     static boolean optionalUrl(String s){return s.isEmpty()||PhoneSetup.validUrl(s);}
     static Data validate(JSONObject root)throws Exception{
-        if(!"cajuz-tv-backup".equals(root.getString("format"))||root.getInt("version")!=1)throw new IOException("Formato não suportado");
-        Data data=new Data();JSONObject lib=root.getJSONObject("library");JSONArray sources=lib.getJSONArray("sources");
+        Data data=new Data();
+        if(root.optInt("freemytv",0)==1){data.nativeSettings=validateNative(root);data.nativeOnly=true;return data;}
+        int version=root.optInt("version",0);if(!"cajuz-tv-backup".equals(root.optString("format"))||(version!=1&&version!=2))throw new IOException("Formato não suportado");
+        if(version==2)data.nativeSettings=validateNative(root.getJSONObject("launcher"));
+        JSONObject lib=root.getJSONObject("library");JSONArray sources=lib.getJSONArray("sources");
         if(sources.length()>100)throw new IOException("Listas demais");Set<String> ids=new HashSet<>();
         for(int i=0;i<sources.length();i++){
             JSONObject s=sources.getJSONObject(i);String id=string(s,"id",100);
@@ -74,14 +77,33 @@ final class BackupStore {
         for(String name:PREFS){JSONObject p=prefs.optJSONObject(name);if(p==null&&(name.equals(ChannelNumbers.PREFS)||name.equals(FavoriteOrder.PREFS))){p=new JSONObject();prefs.put(name,p);}if(p==null)throw new IOException("Preferências ausentes");if(p.length()>100000)throw new IOException("Preferências demais");Set<Integer> uniqueNumbers=new HashSet<>();Iterator<String> it=p.keys();while(it.hasNext()){String k=it.next();if(!allowed(name,k,p.get(k)))throw new IOException("Preferência inválida");if(name.equals(ChannelNumbers.PREFS)&&!uniqueNumbers.add(ChannelNumbers.parse(p.getString(k))))throw new IOException("Números de canais duplicados");}}
         data.library=lib;data.preferences=prefs;data.countSources=sources.length();return data;
     }
+    static JSONObject validateNative(JSONObject raw)throws Exception{
+        if(raw.optInt("freemytv",0)!=1||raw.optJSONObject("settings")==null||raw.toString().getBytes(StandardCharsets.UTF_8).length>64*1024)throw new IOException("Preferências nativas inválidas");
+        if(raw.has("remoteKeys")&&raw.optJSONObject("remoteKeys")==null)throw new IOException("Controle remoto inválido");
+        // Backup.apply uses the upstream BackupRules allowlist and its same-remote check.
+        return raw;
+    }
+    private static void applyNative(Context c,JSONObject raw)throws Exception{
+        if(raw==null)return;
+        java.util.concurrent.FutureTask<Integer> task=new java.util.concurrent.FutureTask<>(()->{
+            int count=Backup.apply(c,raw);
+            if(count>=0){HomeData.get(c).settingsChanged();SleepOverlay.update(c);}
+            return count;
+        });
+        if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper())task.run();
+        else if(!new android.os.Handler(android.os.Looper.getMainLooper()).post(task))throw new IOException("Não foi possível aplicar preferências");
+        if(task.get()<0)throw new IOException("Falha na restauração do launcher");
+    }
     static void writeLibrary(Context c,JSONObject lib)throws Exception{AtomicFile f=library(c);FileOutputStream out=f.startWrite();try{out.write(lib.toString().getBytes(StandardCharsets.UTF_8));f.finishWrite(out);}catch(Exception e){f.failWrite(out);throw e;}}
     static void writePrefs(Context c,JSONObject all)throws Exception{
         for(String name:PREFS){SharedPreferences p=c.getSharedPreferences(name,Context.MODE_PRIVATE);SharedPreferences.Editor e=p.edit().clear();JSONObject values=all.getJSONObject(name);Iterator<String> it=values.keys();while(it.hasNext()){String k=it.next();Object v=values.get(k);if(v instanceof Boolean)e.putBoolean(k,(Boolean)v);else e.putString(k,(String)v);}if(!e.commit())throw new IOException("Falha ao salvar preferências");}
     }
     static synchronized void restore(Context c,Data data)throws Exception{
-        JSONObject previous=getLibrary(c), oldPrefs=preferences(c);boolean seeded=c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE).getBoolean("seeded",false);
-        try{writeLibrary(c,data.library);writePrefs(c,data.preferences);if(!c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE).edit().putBoolean("seeded",true).putBoolean("ramysSeeded",true).commit())throw new IOException("Falha ao salvar estado");}
-        catch(Exception e){try{writeLibrary(c,previous);writePrefs(c,oldPrefs);c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE).edit().putBoolean("seeded",seeded).commit();}catch(Exception rollback){e.addSuppressed(rollback);}throw e;}
+        JSONObject oldNative=data.nativeSettings==null?null:Backup.snapshot(c);
+        if(data.nativeOnly){try{applyNative(c,data.nativeSettings);}catch(Exception e){try{applyNative(c,oldNative);}catch(Exception rollback){e.addSuppressed(rollback);}throw e;}return;}
+        JSONObject previous=getLibrary(c), oldPrefs=preferences(c);SharedPreferences defaults=c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE);boolean seeded=defaults.getBoolean("seeded",false),ramysSeeded=defaults.getBoolean("ramysSeeded",false);
+        try{writeLibrary(c,data.library);writePrefs(c,data.preferences);applyNative(c,data.nativeSettings);if(!c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE).edit().putBoolean("seeded",true).putBoolean("ramysSeeded",true).commit())throw new IOException("Falha ao salvar estado");}
+        catch(Exception e){try{writeLibrary(c,previous);writePrefs(c,oldPrefs);applyNative(c,oldNative);defaults.edit().putBoolean("seeded",seeded).putBoolean("ramysSeeded",ramysSeeded).commit();}catch(Exception rollback){e.addSuppressed(rollback);}throw e;}
         EpgStore.invalidate();
         // Old guide caches may belong to different sources with reused IDs.
         File[] cached=c.getFilesDir().listFiles();if(cached!=null)for(File f:cached)if(f.isFile()&&f.getName().startsWith("epg-"))f.delete();
