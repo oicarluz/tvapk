@@ -1,0 +1,10 @@
+package br.com.cajuz.tv;
+import java.util.*;
+import org.junit.Test;
+import static org.junit.Assert.*;
+public class VisibilityOverrideTest {
+ private MainActivity.Channel channel(){MainActivity.Channel c=new MainActivity.Channel();c.id="Example.us";c.name="Example";c.source="one";c.country="US";c.group="News";return c;}
+ @Test public void explicitShowOverridesCountryAndCategory(){MainActivity.Channel c=channel();Set<String> hidden=new HashSet<>(),shown=new HashSet<>();Set<String> countries=Collections.singleton("US"),groups=Collections.singleton("News");assertTrue(Visibility.hidden(c,hidden,groups,countries,shown));Set<String> keys=Collections.singleton(ChannelIdentity.key(c));BulkVisibility.apply(hidden,shown,Collections.singletonList(c),keys,false);assertFalse(Visibility.hidden(c,hidden,groups,countries,shown));BulkVisibility.apply(hidden,shown,Collections.singletonList(c),keys,true);assertTrue(Visibility.hidden(c,hidden,groups,countries,shown));assertTrue(shown.isEmpty());}
+ @Test public void inheritRemovesIndividualOverrides(){MainActivity.Channel c=channel();Set<String> hidden=new HashSet<>(),shown=new HashSet<>();Set<String> keys=Collections.singleton(ChannelIdentity.key(c));BulkVisibility.apply(hidden,shown,Collections.singletonList(c),keys,false);BulkVisibility.inherit(hidden,shown,Collections.singletonList(c),keys);assertTrue(Visibility.hidden(c,hidden,Collections.emptySet(),Collections.singleton("US"),shown));}
+ @Test public void legacyAliasIsClearedOnShow(){MainActivity.Channel c=channel();Set<String> hidden=new HashSet<>(Collections.singleton(c.key())),shown=new HashSet<>();BulkVisibility.apply(hidden,shown,Collections.singletonList(c),Collections.singleton(ChannelIdentity.key(c)),false);assertFalse(Visibility.hidden(c,hidden,Collections.emptySet(),Collections.singleton("US"),shown));}
+}

@@ -20,7 +20,7 @@ final class HomeLibraryActions {
         for(int i=0;i<sources.length();i++){JSONObject s=sources.getJSONObject(i);JSONArray cs=s.getJSONArray("channels");for(int j=0;j<cs.length();j++){MainActivity.Channel ch=LivePreview.decode(s,cs.getJSONObject(j));if(ChannelIdentity.key(ch).equals(key)){found=true;aliases.add(ch.key());aliases.add(ch.stableKey());}}}
         if(!found)return false;
         if(hide){
-            Set<String> hidden=Visibility.readSet(root,"hidden");hidden.add(key);root.put("hidden",new JSONArray(hidden));
+            Set<String> hidden=Visibility.readSet(root,"hidden");hidden.add(key);root.put("hidden",new JSONArray(hidden));Set<String> shown=Visibility.readSet(root,"shownChannels");shown.remove(key);root.put("shownChannels",new JSONArray(shown));
         }else{
             Set<String> favorites=Visibility.readSet(root,"favorites");favorites.removeAll(aliases);if(add)favorites.add(key);root.put("favorites",new JSONArray(favorites));
         }

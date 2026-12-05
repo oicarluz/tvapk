@@ -99,3 +99,7 @@ Biblioteca e guia encaminham a identidade do canal à HomeActivity singleTask; H
 
 ## 1.4.0-alpha4 — configurações e destinos (etapa 4/7)
 Central SettingsActivity única: removida renderização das antigas configurações. Submenu IPTV inclui configuração pelo celular com encerramento da sessão em onPause. MainActivity deixa de oferecer segunda Home e menu lateral; navegação superior de TV e busca; destinos administrativos com retorno ao menu de origem. Tons neutros e foco branco alinhados ao menu nativo. Gerenciamento de canais e regras de visibilidade serão reconstruídos na etapa 5; limpeza das opções upstream de conteúdo desativado e backup conjunto na etapa 6. Nenhum dado apagado.
+
+
+## 1.4.0-alpha5 — biblioteca de canais (etapa 5/7)
+Gerenciador ListView reciclável, sem paginação, com filtros Todos/Visíveis/Ocultos, país, categoria, lista ativa, busca por nome/número, contadores e modo separado de operações em lote. OK alterna visibilidade; OK longo permite seguir regras ou selecionar. Regras por país/categoria com contagem, seleção todos/nenhum, confirmação e desfazer última alteração na sessão. Exceções individuais shownChannels integram Home, player, biblioteca, backup e leitura de backups anteriores; listas desativadas continuam indisponíveis. Números, favoritos e listas preservados. A tela de gerenciamento lista fontes ativas, regras abrangem também fontes inativas. Alterações persistem atomicamente no arquivo da biblioteca; ainda requer teste de latência em TV com >11 mil canais.

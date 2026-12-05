@@ -104,9 +104,9 @@ class HomePlayback(private val activity: Activity) {
             var options=listOf(c)
             try {
                 val root=JSONObject(String(android.util.AtomicFile(File(activity.filesDir,"library.json")).readFully(),Charsets.UTF_8))
-                val hidden=Visibility.readSet(root,"hidden");val groups=Visibility.readSet(root,"hiddenGroups");val countries=Visibility.readSet(root,"hiddenCountries")
+                val hidden=Visibility.readSet(root,"hidden");val groups=Visibility.readSet(root,"hiddenGroups");val countries=Visibility.readSet(root,"hiddenCountries");val shown=Visibility.readSet(root,"shownChannels")
                 val found=ArrayList<MainActivity.Channel>();val src=root.getJSONArray("sources")
-                for(i in 0 until src.length()){val s=src.getJSONObject(i);if(!s.optBoolean("enabled",true))continue;val cs=s.getJSONArray("channels");for(j in 0 until cs.length()){val x=LivePreview.decode(s,cs.getJSONObject(j));if(ChannelIdentity.key(x)==target&&!Visibility.hidden(x,hidden,groups,countries)&&MainActivity.http(x.url))found.add(x)}}
+                for(i in 0 until src.length()){val s=src.getJSONObject(i);if(!s.optBoolean("enabled",true))continue;val cs=s.getJSONArray("channels");for(j in 0 until cs.length()){val x=LivePreview.decode(s,cs.getJSONObject(j));if(ChannelIdentity.key(x)==target&&!Visibility.hidden(x,hidden,groups,countries,shown)&&MainActivity.http(x.url))found.add(x)}}
                 options=ChannelIdentity.order(activity,found)
             }catch(_:Exception){options=emptyList()}
             handler.post{if(active&&generation==serial){

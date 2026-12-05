@@ -27,7 +27,7 @@ final class BackupStore {
     static final class Data {JSONObject library,preferences;int countSources,countChannels;}
     static AtomicFile library(Context c){return new AtomicFile(new File(c.getFilesDir(),"library.json"));}
     static JSONObject getLibrary(Context c)throws Exception{
-        AtomicFile f=library(c);if(!f.getBaseFile().exists())return new JSONObject().put("sources",new JSONArray()).put("hidden",new JSONArray()).put("favorites",new JSONArray()).put("hiddenGroups",new JSONArray()).put("hiddenCountries",new JSONArray());
+        AtomicFile f=library(c);if(!f.getBaseFile().exists())return new JSONObject().put("sources",new JSONArray()).put("hidden",new JSONArray()).put("favorites",new JSONArray()).put("hiddenGroups",new JSONArray()).put("hiddenCountries",new JSONArray()).put("shownChannels",new JSONArray());
         try(InputStream in=f.openRead()){return new JSONObject(new String(MainActivity.readBytes(in,LIMIT),StandardCharsets.UTF_8));}
     }
     static JSONObject preferences(Context c)throws Exception{
@@ -68,7 +68,8 @@ final class BackupStore {
             for(int j=0;j<cs.length();j++){JSONObject ch=cs.getJSONObject(j);string(ch,"name",4096);string(ch,"id",4096);string(ch,"group",4096);string(ch,"logo",8192);if(!PhoneSetup.validUrl(string(ch,"url",4096)))throw new IOException("Canal inválido");if(ch.has("country"))string(ch,"country",16);if(ch.has("number")&&(ch.optInt("number",-1)<0||ch.optInt("number",-1)>ChannelNumbers.MAX))throw new IOException("Número de canal inválido");}
             data.countChannels+=cs.length();
         }
-        for(String field:new String[]{"hidden","favorites","hiddenGroups","hiddenCountries"}){JSONArray a=lib.getJSONArray(field);if(a.length()>100000)throw new IOException("Regras demais");for(int j=0;j<a.length();j++)if(!(a.get(j) instanceof String)||a.getString(j).length()>8192)throw new IOException("Regra inválida");}
+        if(!lib.has("shownChannels"))lib.put("shownChannels",new JSONArray());
+        for(String field:new String[]{"hidden","favorites","hiddenGroups","hiddenCountries","shownChannels"}){JSONArray a=lib.getJSONArray(field);if(a.length()>100000)throw new IOException("Regras demais");for(int j=0;j<a.length();j++)if(!(a.get(j) instanceof String)||a.getString(j).length()>8192)throw new IOException("Regra inválida");}
         JSONObject prefs=root.getJSONObject("preferences");
         for(String name:PREFS){JSONObject p=prefs.optJSONObject(name);if(p==null&&(name.equals(ChannelNumbers.PREFS)||name.equals(FavoriteOrder.PREFS))){p=new JSONObject();prefs.put(name,p);}if(p==null)throw new IOException("Preferências ausentes");if(p.length()>100000)throw new IOException("Preferências demais");Set<Integer> uniqueNumbers=new HashSet<>();Iterator<String> it=p.keys();while(it.hasNext()){String k=it.next();if(!allowed(name,k,p.get(k)))throw new IOException("Preferência inválida");if(name.equals(ChannelNumbers.PREFS)&&!uniqueNumbers.add(ChannelNumbers.parse(p.getString(k))))throw new IOException("Números de canais duplicados");}}
         data.library=lib;data.preferences=prefs;data.countSources=sources.length();return data;

@@ -125,14 +125,14 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             try{
                 android.util.AtomicFile f=new android.util.AtomicFile(new java.io.File(activity.getFilesDir(),"library.json"));
                 org.json.JSONObject root=new org.json.JSONObject(new String(f.readFully(),java.nio.charset.StandardCharsets.UTF_8));
-                Set<String> hidden=Visibility.readSet(root,"hidden"),groups=Visibility.readSet(root,"hiddenGroups"),countries=Visibility.readSet(root,"hiddenCountries"),favorites=Visibility.readSet(root,"favorites");
+                Set<String> hidden=Visibility.readSet(root,"hidden"),groups=Visibility.readSet(root,"hiddenGroups"),countries=Visibility.readSet(root,"hiddenCountries"),favorites=Visibility.readSet(root,"favorites"),shown=Visibility.readSet(root,"shownChannels");
                 org.json.JSONArray sources=root.optJSONArray("sources");
                 if(sources!=null)for(int i=0;i<sources.length();i++){
                     org.json.JSONObject src=sources.getJSONObject(i);boolean enabled=src.optBoolean("enabled",true);
                     org.json.JSONArray cs=src.optJSONArray("channels");if(cs==null)continue;
                     for(int j=0;j<cs.length();j++){
                         MainActivity.Channel c=LivePreview.decode(src,cs.getJSONObject(j));numbered.add(c);
-                        if(!enabled||!MainActivity.http(c.url)||Visibility.hidden(c,hidden,groups,countries))continue;list.add(c);
+                        if(!enabled||!MainActivity.http(c.url)||Visibility.hidden(c,hidden,groups,countries,shown))continue;list.add(c);
                         if(favorites.contains(ChannelIdentity.key(c))||favorites.contains(c.key())||favorites.contains(c.stableKey()))fav.add(c);
                     }
                 }
