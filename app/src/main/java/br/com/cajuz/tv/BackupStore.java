@@ -11,7 +11,7 @@ import java.util.zip.*;
 
 final class BackupStore {
     static final int LIMIT=32*1024*1024;
-    static final String[] PREFS={"cajuz_options","cajuz_sources","cajuz_playback","cajuz_epg",ChannelNumbers.PREFS};
+    static final String[] PREFS={"cajuz_options","cajuz_sources","cajuz_playback","cajuz_epg",ChannelNumbers.PREFS,FavoriteOrder.PREFS};
     static final Set<String> BOOLS=new HashSet<>(Arrays.asList("homeFavorites","homeWatching","homeMovies","homeSeries","previewSound","failover"));
     static final Map<String,Set<String>> CHOICES=new HashMap<>();
     static {
@@ -40,6 +40,7 @@ final class BackupStore {
         if(name.equals("cajuz_options"))return BOOLS.contains(key)?v instanceof Boolean:CHOICES.containsKey(key)&&v instanceof String&&CHOICES.get(key).contains(v);
         if(!(v instanceof String)||((String)v).length()>8192)return false;
         if(name.equals(ChannelNumbers.PREFS))return ChannelNumbers.parse((String)v)>0;
+        if(name.equals(FavoriteOrder.PREFS))return FavoriteOrder.rank((String)v)>=0;
         if(name.equals("cajuz_playback"))return key.equals("last_channel")||key.equals("last_identity");
         if(name.equals("cajuz_epg"))return key.startsWith("map:")||key.equals("url:shared-guide")&&PhoneSetup.validUrl((String)v);
         return name.equals("cajuz_sources")&&(key.startsWith("channel:")||key.contains("|"));
@@ -69,7 +70,7 @@ final class BackupStore {
         }
         for(String field:new String[]{"hidden","favorites","hiddenGroups","hiddenCountries"}){JSONArray a=lib.getJSONArray(field);if(a.length()>100000)throw new IOException("Regras demais");for(int j=0;j<a.length();j++)if(!(a.get(j) instanceof String)||a.getString(j).length()>8192)throw new IOException("Regra inválida");}
         JSONObject prefs=root.getJSONObject("preferences");
-        for(String name:PREFS){JSONObject p=prefs.optJSONObject(name);if(p==null&&name.equals(ChannelNumbers.PREFS)){p=new JSONObject();prefs.put(name,p);}if(p==null)throw new IOException("Preferências ausentes");if(p.length()>100000)throw new IOException("Preferências demais");Set<Integer> uniqueNumbers=new HashSet<>();Iterator<String> it=p.keys();while(it.hasNext()){String k=it.next();if(!allowed(name,k,p.get(k)))throw new IOException("Preferência inválida");if(name.equals(ChannelNumbers.PREFS)&&!uniqueNumbers.add(ChannelNumbers.parse(p.getString(k))))throw new IOException("Números de canais duplicados");}}
+        for(String name:PREFS){JSONObject p=prefs.optJSONObject(name);if(p==null&&(name.equals(ChannelNumbers.PREFS)||name.equals(FavoriteOrder.PREFS))){p=new JSONObject();prefs.put(name,p);}if(p==null)throw new IOException("Preferências ausentes");if(p.length()>100000)throw new IOException("Preferências demais");Set<Integer> uniqueNumbers=new HashSet<>();Iterator<String> it=p.keys();while(it.hasNext()){String k=it.next();if(!allowed(name,k,p.get(k)))throw new IOException("Preferência inválida");if(name.equals(ChannelNumbers.PREFS)&&!uniqueNumbers.add(ChannelNumbers.parse(p.getString(k))))throw new IOException("Números de canais duplicados");}}
         data.library=lib;data.preferences=prefs;data.countSources=sources.length();return data;
     }
     static void writeLibrary(Context c,JSONObject lib)throws Exception{AtomicFile f=library(c);FileOutputStream out=f.startWrite();try{out.write(lib.toString().getBytes(StandardCharsets.UTF_8));f.finishWrite(out);}catch(Exception e){f.failWrite(out);throw e;}}

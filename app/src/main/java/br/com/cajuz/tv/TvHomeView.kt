@@ -49,6 +49,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private var all by mutableStateOf<List<MainActivity.Channel>>(emptyList())
     private var favorites by mutableStateOf<List<MainActivity.Channel>>(emptyList())
     private var pins by mutableStateOf<List<String>>(emptyList())
+    private var appRevision by mutableIntStateOf(0)
     private var light by mutableStateOf(CajuzPrefs.get(activity,"glassTheme","dark")=="light")
     private var homeActive=false
     private var dead=false
@@ -63,9 +64,14 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     }
     fun update(c:List<MainActivity.Channel>,f:List<MainActivity.Channel>,w:List<WatchNext.Item>,m:List<Recs.Pick>,s:List<Recs.Pick>,loaded:Boolean){
         if(dead)return
-        libraryLoaded=loaded;all=c.toList();favorites=f.toList();pins=HomeApps.shelfPackages(activity).filter{HomeApps.launchIntent(activity.packageManager,it)!=null};light=CajuzPrefs.get(activity,"glassTheme","dark")=="light"
+        libraryLoaded=loaded;all=c.toList();favorites=f.toList();refreshApps(null);light=CajuzPrefs.get(activity,"glassTheme","dark")=="light"
         cancelFocusTune();clearNumber();syncNavigation();navRevision++
         ensureChannel()
+    }
+    fun refreshApps(pkg:String?){
+        if(dead)return
+        if(pkg!=null)imgCache.remove("app:"+pkg) else for(key in imgCache.snapshot().keys)if(key.startsWith("app:"))imgCache.remove(key)
+        pins=HomeApps.shelfPackages(activity).filter{it!=activity.packageName&&HomeApps.launchIntent(activity.packageManager,it)!=null}.distinct();appRevision++;syncNavigation();navRevision++
     }
     fun beginLibraryLoad(){libraryLoaded=false;playback.libraryLoading()}
     fun resume(){if(dead)return;homeActive=true;pressedKey=0;playback.resume();light=CajuzPrefs.get(activity,"glassTheme","dark")=="light";ensureChannel()}
@@ -92,8 +98,8 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         "hero"->listOf(Tile("player","TV ao vivo",::openPlayer,{owner.iptv("Ao vivo")}))
         "favorites"->
             favorites.distinctBy{ChannelIdentity.key(it)}.map{c->Tile("fav:"+ChannelIdentity.key(c),c.name,{openFavorite(c)},{favoriteOptions(c)},channel=c)}+
-            listOf(Tile("fav-add","Adicionar canais",{owner.iptv("Ao vivo")}))
-        "apps"->pins.distinct().map{pkg->Tile("app:"+pkg,appLabel(pkg),{owner.openPackage(pkg)},{owner.pinMenu(pkg)},pkg=pkg)}+listOf(Tile("app-add","Fixar app",{owner.tvPin()}))
+            listOf(Tile("fav-add","Adicionar",{owner.iptv("Ao vivo")},{owner.tvBulkFavorites()}))
+        "apps"->pins.distinct().map{pkg->Tile("app:"+pkg,appLabel(pkg),{owner.openPackage(pkg)},{owner.pinMenu(pkg)},pkg=pkg)}+listOf(Tile("app-add","Fixar app",{owner.tvPin()}),Tile("app-all","Todos os apps",{owner.showAllApps()}))
         else->emptyList()
     }
     private fun toggleTheme(){light=!light;CajuzPrefs.set(activity,"glassTheme",if(light)"light" else "dark")}
@@ -150,9 +156,16 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     }
     private fun favoriteOptions(c:MainActivity.Channel){
         cancelFocusTune();clearNumber()
-        AlertDialog.Builder(activity).setTitle(c.name)
-            .setItems(arrayOf("Assistir em tela cheia","Gerenciar favoritos","Ocultar em lote","Editar canal"),{_,i->when(i){0->openFavorite(c);1->owner.iptv("Favoritos");2->owner.tvBulkFavorites();3->owner.iptv("Ao vivo")}})
-            .setNegativeButton("Voltar",null).show()
+        val at=favorites.indexOfFirst{ChannelIdentity.key(it)==ChannelIdentity.key(c)}
+        val names=mutableListOf("Assistir em tela cheia")
+        val commands=mutableListOf<()->Unit>({openFavorite(c)})
+        if(at>0){names.add("Mover à esquerda");commands.add{owner.moveFavorite(c,-1)}}
+        if(at>=0&&at+1<favorites.size){names.add("Mover à direita");commands.add{owner.moveFavorite(c,1)}}
+        names.add("Remover dos favoritos");commands.add{owner.changeFavorite(c,false)}
+        names.add("Ocultar canal");commands.add{owner.changeFavorite(c,true)}
+        names.add("Ocultar em lote");commands.add{owner.tvBulkFavorites()}
+        names.add("Gerenciar canais");commands.add{owner.iptv("Ao vivo")}
+        AlertDialog.Builder(activity).setTitle(c.name).setItems(names.toTypedArray()){_,i->commands[i].invoke()}.setNegativeButton("Voltar",null).show()
     }
     fun onRemote(e:AndroidKey):Boolean{
         if(!homeActive||dead||!activity.hasWindowFocus())return false
@@ -265,7 +278,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     }
     private fun appLabel(pkg:String):String=try{activity.packageManager.getApplicationLabel(activity.packageManager.getApplicationInfo(pkg,0)).toString()}catch(_:Exception){pkg}
     private fun drawableBitmap(d:Drawable,width:Int,height:Int):Bitmap{val b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);val canvas=Canvas(b);val ratio=minOf(width.toFloat()/d.intrinsicWidth.coerceAtLeast(1),height.toFloat()/d.intrinsicHeight.coerceAtLeast(1));val w=(d.intrinsicWidth.coerceAtLeast(1)*ratio).toInt().coerceAtLeast(1);val h=(d.intrinsicHeight.coerceAtLeast(1)*ratio).toInt().coerceAtLeast(1);d.setBounds((width-w)/2,(height-h)/2,(width+w)/2,(height+h)/2);d.draw(canvas);return b}
-    private fun appBanner(pkg:String):Bitmap?{val key="app:"+pkg;imgCache.get(key)?.let{return it};return try{val pm=activity.packageManager;val banner=pm.getApplicationBanner(pkg);val result=if(banner!=null)drawableBitmap(banner,320,180) else drawableBitmap(pm.getApplicationIcon(pkg),112,112);imgCache.put(key,result);result}catch(_:Exception){null}}
+    private fun appBanner(pkg:String):Bitmap?{val key="app:"+pkg;imgCache.get(key)?.let{return it};return try{val pm=activity.packageManager;val launch=HomeApps.launchIntent(pm,pkg);val info=launch?.let{pm.resolveActivity(it,0)?.activityInfo};val banner=info?.loadBanner(pm)?:pm.getApplicationBanner(pkg);val result=if(banner!=null)drawableBitmap(banner,320,180) else drawableBitmap(pm.getApplicationIcon(pkg),112,112);imgCache.put(key,result);result}catch(_:Exception){null}}
     @Composable private fun RemoteImage(url:String,modifier:Modifier,scale:ContentScale=ContentScale.Fit,fallback:Bitmap?=null){
         val bitmap by produceState<Bitmap?>(imgCache.get(url),url){value=if(!MainActivity.http(url))null else withContext(Dispatchers.IO){try{imgCache.get(url)?:run{val conn=URL(url).openConnection();conn.connectTimeout=4000;conn.readTimeout=6000;val bytes=conn.getInputStream().use{MainActivity.readBytes(it,2*1024*1024)};val options=BitmapFactory.Options();options.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.size,options);options.inSampleSize=(maxOf(options.outWidth,options.outHeight)/400).coerceAtLeast(1);options.inJustDecodeBounds=false;BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)?.also{imgCache.put(url,it)}}}catch(_:Exception){null}}}
         (bitmap?:fallback)?.let{Image(it.asImageBitmap(),null,modifier,contentScale=scale)}
@@ -454,16 +467,19 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                                 }
                                 val number=channelNumber(c)
                                 if(number.isNotEmpty())Label(number,Modifier.align(Alignment.TopStart).padding(6.dp).background(p.base.copy(alpha=.76f),RoundedCornerShape(12.dp)).padding(horizontal=6.dp,vertical=2.dp),size=14.sp,weight=FontWeight.SemiBold)
-                                if(playback.channel?.let{ChannelIdentity.key(it)}==ChannelIdentity.key(c))Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).background(p.accent))
+                                if(playback.ready&&playback.channel?.let{ChannelIdentity.key(it)}==ChannelIdentity.key(c)){
+                                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).background(p.accent))
+                                    Label("Ao vivo",Modifier.align(Alignment.TopEnd).padding(6.dp).background(p.base.copy(alpha=.90f),RoundedCornerShape(10.dp)).padding(horizontal=6.dp,vertical=2.dp),size=16.sp,color=p.accent,weight=FontWeight.SemiBold)
+                                }
                             }
                             tile.pkg!=null->{
                                 val pkg=tile.pkg
-                                val bitmap=remember(pkg){appBanner(pkg)}
+                                val bitmap=remember(pkg,appRevision){appBanner(pkg)}
                                 if(bitmap!=null&&bitmap.width!=bitmap.height)Image(bitmap.asImageBitmap(),tile.title,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
                                 else Column(Modifier.fillMaxSize().padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){if(bitmap!=null)Image(bitmap.asImageBitmap(),null,Modifier.weight(1f).fillMaxWidth(),contentScale=ContentScale.Fit);Label(tile.title,size=17.sp,lines=1)}
                                 if(selected)Box(Modifier.matchParentSize().border(2.5.dp,p.focus,RoundedCornerShape(15.dp)))
                             }
-                            else->Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){Label("+",size=27.sp);Label(tile.title,size=17.sp)}
+                            else->Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){Label(if(tile.id=="app-all")"▦" else "+",size=27.sp);Label(tile.title,size=17.sp)}
                         }
                     }
                 }

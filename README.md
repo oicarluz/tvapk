@@ -75,3 +75,7 @@ Numeração lógica persistente por identidade de canal, usa tvg-chno/channel-nu
 
 ## 1.3.0-alpha4 — etapa 4/7
 Zapping por foco após 400ms, cancelado em nova navegação, saída da fileira, diálogo, OK, mudança de biblioteca ou pausa. OK curto no favorito sintoniza e abre tela cheia, OK longo abre menu sem disparar nova sintonia pendente. CH+/CH− e setas no player percorrem números permanentes de canais visíveis; teclado numérico até seis dígitos, timeout de 1200ms e confirmação OK. Feedback para número inexistente. Ocultar em lote deixa o título e passa ao menu contextual/configurações. Foco inicial no player e memória de cada fileira preservados. Quatro testes unitários novos da política de zapping. Reordenação e ações diretas dos favoritos na etapa 5.
+
+
+## 1.3.0-alpha5 — etapa 5/7
+Favoritos com ordem persistente por identidade, incluindo canais ocultos; menu OK longo para mover à esquerda/direita, remover favorito, ocultar individualmente, ocultar em lote. Mutações atômicas no leitor da biblioteca. Banners Leanback de atividade com fallback ao banner do app e ícone/nome; indicadores de canal ao vivo. Cards Adicionar, Fixar app e Todos os apps no fim das fileiras. Broadcasts de pacote adicionados/removidos/substituídos/alterados atualizam os cards e invalidam banners, removendo pins desinstalados (não durante atualização). Preferências de ordem de favoritos incluídas no backup. Testes unitários de ordenação. Layout, dimensões e modularização final na etapa 6.
