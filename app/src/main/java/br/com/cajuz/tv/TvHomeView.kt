@@ -50,7 +50,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private var favorites by mutableStateOf<List<MainActivity.Channel>>(emptyList())
     private var pins by mutableStateOf<List<String>>(emptyList())
     private var appRevision by mutableIntStateOf(0)
-    private var light by mutableStateOf(CajuzPrefs.get(activity,"glassTheme","dark")=="light")
+    private var light by mutableStateOf(CajuzTheme.isLight(activity))
     private var homeActive=false
     private var dead=false
     private var libraryLoaded=false
@@ -64,7 +64,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     }
     fun update(c:List<MainActivity.Channel>,f:List<MainActivity.Channel>,w:List<WatchNext.Item>,m:List<Recs.Pick>,s:List<Recs.Pick>,loaded:Boolean){
         if(dead)return
-        libraryLoaded=loaded;all=c.toList();favorites=f.toList();refreshApps(null);light=CajuzPrefs.get(activity,"glassTheme","dark")=="light"
+        libraryLoaded=loaded;all=c.toList();favorites=f.toList();refreshApps(null);light=CajuzTheme.isLight(activity)
         cancelFocusTune();clearNumber();syncNavigation();navRevision++
         ensureChannel()
     }
@@ -74,7 +74,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         pins=HomeApps.shelfPackages(activity).filter{it!=activity.packageName&&HomeApps.launchIntent(activity.packageManager,it)!=null}.distinct();appRevision++;syncNavigation();navRevision++
     }
     fun beginLibraryLoad(){libraryLoaded=false;playback.libraryLoading()}
-    fun resume(){if(dead)return;homeActive=true;pressedKey=0;playback.resume();light=CajuzPrefs.get(activity,"glassTheme","dark")=="light";ensureChannel()}
+    fun resume(){if(dead)return;homeActive=true;pressedKey=0;playback.resume();light=CajuzTheme.isLight(activity);ensureChannel()}
     fun pause(){homeActive=false;pressedKey=0;cancelFocusTune();clearNumber();remoteHandler.removeCallbacksAndMessages(null);numberFeedback="";playback.pause()}
     fun destroy(){dead=true;pause();playback.destroy();compose.disposeComposition();imgCache.evictAll()}
     fun returnTop(){resetNavigation()}
@@ -101,7 +101,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         "apps"->pins.distinct().map{pkg->HomeTile("app:"+pkg,appLabel(pkg),{owner.openPackage(pkg)},{owner.pinMenu(pkg)},pkg=pkg)}+listOf(HomeTile("app-add","Fixar app",{owner.tvPin()}),HomeTile("app-all","Todos os apps",{owner.showAllApps()}))
         else->emptyList()
     }
-    private fun toggleTheme(){light=!light;CajuzPrefs.set(activity,"glassTheme",if(light)"light" else "dark")}
+    private fun toggleTheme(){CajuzTheme.toggle(activity);light=CajuzTheme.isLight(activity)}
     private fun rows():List<String> = listOf("header","hero","favorites","apps")
     private fun syncNavigation(){navigation.sync(rows().associateWith{row->tiles(row).map{it.id}})}
     private fun resetNavigation(){cancelFocusTune();clearNumber();syncNavigation();navigation.go("hero");navRevision++}
@@ -284,6 +284,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     }
     private fun channelNumber(c:MainActivity.Channel?):String{if(c==null)return "";val n=ChannelNumbers.number(activity,c);return if(n>0)n.toString().padStart(3,'0') else ""}
     @Composable private fun RenderHome(){
+        LaunchedEffect(Unit){while(true){if(homeActive)light=CajuzTheme.isLight(activity);delay(60000)}}
         val revision=navRevision
         val currentRow=remember(revision){navigation.row}
         val currentItem=remember(revision){navigation.item}

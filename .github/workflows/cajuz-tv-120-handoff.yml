@@ -1,4 +1,4 @@
-name: Cajuz TV 1.3.0-beta1 final safe-area private signing handoff
+name: Cajuz TV 1.4.0-alpha1 native settings private signing handoff
 on:
   push:
     branches: [cajuz-launcher]
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Cajuz-TV-test-results-1.3.0-beta1
+          name: Cajuz-TV-test-results-1.4.0-alpha1
           path: app/build/test-results/testDebugUnitTest/
       - name: Seal release for local permanent signing
         run: |
@@ -51,39 +51,39 @@ jobs:
           mkdir -p handoff
           cat > "$RUNNER_TEMP/recipient.pem" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          MIIENTCCAp2gAwIBAgIUaleFmeRCFHMWFJtR2xgBX4o2vU8wDQYJKoZIhvcNAQEL
-          BQAwKjEoMCYGA1UEAwwfQ2FqdXogVFYgYWxwaGEyIGJ1aWxkIHJlY2lwaWVudDAe
-          Fw0yNjEyMDUwMjE2NDJaFw0yNjEyMDgwMjE2NDJaMCoxKDAmBgNVBAMMH0NhanV6
-          IFRWIGFscGhhMiBidWlsZCByZWNpcGllbnQwggGiMA0GCSqGSIb3DQEBAQUAA4IB
-          jwAwggGKAoIBgQDVyvmd8iSJAqC8orbqvjjIZF8W3HApBK1DXcnQ8Uu+CrYE0KWv
-          2VkU1dHApvcYX3JLKX2ShWNA09OLnojZxn2LyDyPEGTAQvA7W1LglVizA1LhPccm
-          9Ib+kvjr06LIJD3TjkSOrtUfHwqvi+lFGKugKegUgN38T5ftsOD7L/lZU4D0Wg5J
-          qAZwDTfPeizClR+oK6uiJ9M8fVCgwk4FxJ9RMAwmp2rx/NYG/EvLyjJvFXB1qArN
-          IJmKM/7GhYkPwfhTF6+K93e/aWOV739BZJdnVUT63B+Wysf4xLSeNi9aAQr4zcd2
-          +xy0C1YJceJgna2lQAFRszWicTEQharrxqNVBzqvKLlSrO9dSIPbzI2VavvZ8GGx
-          fmlyAqcCxs1TGLjd9wBbVFgJeEqqqDTRCGxDcRwWCad4JXT1xwvTjAK41Cwep46Q
-          317lrkrpVU28/1IOMREGjt/4Ezu0YYQzWexVtHGWLgKH5VHeYwt2UVqxVxGxlUKE
-          simt/gYA7ZqfQRkCAwEAAaNTMFEwHQYDVR0OBBYEFHXlED8AtbWG/tDgBUnt5b3n
-          LH2fMB8GA1UdIwQYMBaAFHXlED8AtbWG/tDgBUnt5b3nLH2fMA8GA1UdEwEB/wQF
-          MAMBAf8wDQYJKoZIhvcNAQELBQADggGBAE3NsejqzMQ3vmcUkGIwIbRiUTBXL0gZ
-          JnWVHCIiTUTRffIaKHxRR1TBL4/q9/9xy/JO/S9PsIrz8aBbejp4afxi3IP+L+qT
-          o6LjySMDykRJzrmiUKyAWkbJInXGVC5po5r01hFgf32AwSV8EODc7JB4IcpyzjoS
-          1ovbGitqKX78bH9OC7bPN/ZnM8WTb9a6DD0FYLVDMxFUu6N5eU0zkqQIJ9Srv7MB
-          PiDTTxpg0b4EwDW2TUsuCXfwd0JHE+MAPs+2IFxEah7opApcNF5JYLiXwgJfyNSC
-          Sl9Y7ox+6wTI0n2qkxM6Nh3SJ/J8egwLgaYYkJoiNLh3G6Bchw4pufw3UySvCQwt
-          oPImh56OaO5wMv/AXtx40MmtmGPqdR1vmKP3FRou8f+l0WdLbAbamD/Ef2EymD7h
-          tREKKn+ARa1/mBJPndkzt+016exoVx86hozjZKEoVfg9gdOTmhSC9TwQqoeiEMSX
-          K+FpMAhtQWRriZipOuW7cfJlPgZe86hvSA==
+          MIIEHzCCAoegAwIBAgIUGFItpQgJU9v59dAicXCn2PLAxlwwDQYJKoZIhvcNAQEL
+          BQAwHzEdMBsGA1UEAwwUQ2FqdXogVFYgMS40IGhhbmRvZmYwHhcNMjYxMjA1MDMz
+          NjA1WhcNMjYxMjE5MDMzNjA1WjAfMR0wGwYDVQQDDBRDYWp1eiBUViAxLjQgaGFu
+          ZG9mZjCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBALJAl+CnpKVJU4vM
+          VLE/285Tp1+Ud0AHcxbkE+q9ANtsu2AvmwVutOyW0E0N0EoGR9//oerpDMODFt73
+          yd+HSCfnjF6fwUzaRb8V6BQ+tU6riHmfMUwU2dbbOacBbG7EVY7Uvy6adWpp7nOy
+          CrJh/85T9GHS8Nt7fFBqGg7tFiF3WfNOZ+g0mn8cbrO2vFkHzrzZq08E7e8uHqdy
+          GJ3g4zjMsEtGi09aNSslhQjj4wtyUvXsyQ6n0vOci1guDY663j013J/yYzPW1qA+
+          Mj2I2kQEwoesnOclA0CD1gepcCxHPA8vschPrOjKHpL9BjS/DLZbFATStaV2Unsz
+          yvv/giuVWapR/9URG8GiPNFXZgoBH+gPOPkPGFM9zUAZJu2vzCJZcL+d7njUZ8tB
+          0Vuzh8UJAgbKP18B90nM6Fi7qlmN9DrFQnlfbGnc+hHF/vVAdAQmL7unHvV/ZFeA
+          32NgGaNGCrEY/Pr8O25s0FAjrIBeskvkimPlSHLdkyQf9/f8OQIDAQABo1MwUTAd
+          BgNVHQ4EFgQU2TYwmsQ7BWBQktwcS4WyEnjl5ZEwHwYDVR0jBBgwFoAU2TYwmsQ7
+          BWBQktwcS4WyEnjl5ZEwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOC
+          AYEAaPKqyizy2JB07nxGs5ccvosCvqOxeXsRrjlrZ0ILjs+T6NgvR927L0mIv85q
+          9KEyCuCpLqgAyU08zFwQ18en09MIxKCbqoNfzhslNqbsPtjfqtXVwB+OKv8hkZy4
+          BLxGFGnkUSQ7tmNgh0KmdL4O18mM7QMsnq8WFLmFVUyLkPE2FdWZtwE/n8ClQj3X
+          +LG5yi+XhR+feLGL+r1Ceejf7aSVfAd3Cyi0eXLR2UJRgVLnUQlBBCRDo5x/t5j3
+          J6SSTVnB6pJe52gaYMrhRFX+zxWM8HdihYHqq67Vs8Ja3k6byNkAsab02WgzyMUX
+          MJPfmDUPpcw5aAlmO505Znl4mly+MkOfi+sriavmDS6vTC6jb4YzwfONSXEsGdod
+          OscVyifDYOudbf8z/5/Tg4Jp3REyJCAbULvXfLHO0SXq9WtGr7VfmxUEp1yUI4xA
+          tFQxSPC7D7iXr8h9KZO+riPaPCmF2mMHVUv6I9YQXHvgbB5OP/T2e5VNKJQ3b4rc
+          ySbL
           -----END CERTIFICATE-----
           CERT
           bt="$ANDROID_HOME/build-tools/35.0.0"
           "$bt/zipalign" -f -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
-          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$RUNNER_TEMP/aligned.apk" -out handoff/Cajuz-TV-1.3.0-beta1-build.cms "$RUNNER_TEMP/recipient.pem"
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$RUNNER_TEMP/aligned.apk" -out handoff/Cajuz-TV-1.4.0-alpha1-build.cms "$RUNNER_TEMP/recipient.pem"
           cp "$bt/lib/apksigner.jar" handoff/apksigner.jar
           (cd handoff && sha256sum * > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: Cajuz-TV-1.3.0-beta1-private-handoff
+          name: Cajuz-TV-1.4.0-alpha1-private-handoff
           path: handoff/
           retention-days: 1
           if-no-files-found: error

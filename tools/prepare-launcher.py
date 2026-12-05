@@ -118,18 +118,74 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         t=replace_method(t,"static void powerOnNow(Context app) {",'''        // No forced HOME launch from a background job.''')
         # Ensure a future upstream change cannot silently reintroduce package-disabling shell calls.
         assert 'adb.shell("pm disable-user' not in t, "Destructive package toggle remains"
-    if p.name=="HomeApps.java":
-        a='''case LIVE_TV:
-                if (cvteSwitch(a, it)) return true;
-                intent = liveTv(a);
-                // Yandex's live app refused: the plain channels request, which lets Android ask
-                if (intent != null && YANDEX_CHANNELS.equals(intent.getComponent())) plain = new Intent(intent).setComponent(null);
-                break;'''
-        b='''case LIVE_TV:
-                intent = new Intent(a, MainActivity.class);
-                break;'''
-        assert a in t,"Upstream LIVE_TV anchor changed"
-        t=t.replace(a,b,1)
+    if p.name=="SettingsActivity.java":
+        # Extend the original Canvas settings view, including keyboard and TalkBack paths.
+        def native(a,b):
+            global t
+            assert a in t, "Native settings anchor changed: "+a[:90]
+            t=t.replace(a,b,1)
+        native("PICK_FROM = 9, WATCH_APPS = 10;", "PICK_FROM = 9, WATCH_APPS = 10, CAJUZ_IPTV = 11;")
+        native("case MAIN: return 9;", "case MAIN: return 10;\n                case CAJUZ_IPTV: return 7;")
+        native('Ui.tr("Sleep Timer"), Ui.tr("TV Settings")};','Ui.tr("Sleep Timer"), Ui.tr("TV Settings"), "IPTV"};')
+        native('Ui.tr("Remote Buttons"), Ui.tr("Sleep Timer"), Ui.tr("TV Settings")};','Ui.tr("Remote Buttons"), Ui.tr("Sleep Timer"), Ui.tr("TV Settings"), "IPTV"};')
+        native('String[] values = {working ? "" : mode, Ui.tr("Preview"), "", "", "", "", "", "", ""};','String[] values = {working ? "" : mode, Ui.tr("Preview"), "", "", "", "", "", "", "", ""};')
+        native('if (screen == MAIN) {','if (screen == MAIN || screen == CAJUZ_IPTV) {')
+        native('case HOME_CHOICE: {','case CAJUZ_IPTV: return iptvLabels()[row]+", "+iptvValues()[row];\n                case HOME_CHOICE: {')
+        native('if (screen == MAIN) drawMain(c, seconds);','if (screen == CAJUZ_IPTV) drawIptv(c); else if (screen == MAIN) drawMain(c, seconds);')
+        native('        private void drawMain(Canvas c, float seconds) {','''        private String[] iptvLabels() {
+            return new String[]{"Listas IPTV","Gerenciar canais","Favoritos","Guia de programação","Som na Home","Trocar fonte ao falhar","Backup IPTV"};
+        }
+
+        private String[] iptvValues() {
+            Context c=getContext();
+            return new String[]{"","","","",CajuzPrefs.yes(c,"previewSound",false)?"Ligado":"Desligado",CajuzPrefs.failover(c)?"Ligado":"Desligado",""};
+        }
+
+        private void drawIptv(Canvas c) {
+            String[] labels=iptvLabels(),values=iptvValues();
+            c.drawText("IPTV",LIST_X*k+30*k,(MAIN_TOP-22)*k,header);
+            for(int i=0;i<labels.length;i++){
+                float y=(MAIN_TOP+i*(ROW_H+MAIN_GAP))*k;
+                rowRect.set(LIST_X*k,y,LIST_R*k,y+ROW_H*k);
+                float f=drawRowBackground(c,i);
+                rowLabel.setColor(blend(0xF2FFFFFF,INK,f));
+                float base=rowRect.centerY()+Ui.halfCap(rowLabel);
+                c.drawText(labels[i],rowRect.left+30*k,base,rowLabel);
+                float right=rowRect.right-30*k;
+                if(values[i].isEmpty()){
+                    float cw=Symbols.width(getContext(),"chevron_right",22*k);
+                    Symbols.draw(getContext(),c,"chevron_right",right-cw/2,rowRect.centerY(),22*k,blend(0x66FFFFFF,0x991C1C1E,f));
+                }else{
+                    rowValue.setColor(blend(0xB3FFFFFF,0xB31C1C1E,f));
+                    c.drawText(values[i],right,base,rowValue);
+                }
+            }
+        }
+
+        private void activateIptv(){
+            Context c=getContext();
+            if(focus==4)CajuzPrefs.set(c,"previewSound",!CajuzPrefs.yes(c,"previewSound",false));
+            else if(focus==5)CajuzPrefs.set(c,"failover",!CajuzPrefs.failover(c));
+            else {
+                String[] tabs={"Listas","Visibilidade","Favoritos","Guia","","","Backup"};
+                activity.startActivity(new Intent(activity,MainActivity.class).putExtra("cajuz_tab",tabs[focus]));
+            }
+            invalidate();spoken.focusMoved();
+        }
+
+        private void drawMain(Canvas c, float seconds) {''')
+        native('if (tellWhy()) return;\n            if (screen == HOME_CHOICE)', 'if (tellWhy()) return;\n            if (screen == CAJUZ_IPTV) {activateIptv();return;}\n            if (screen == HOME_CHOICE)')
+        native('            } else if (focus == 7) {\n                pickScroll = 0;\n                screen = POWER;\n                focus = 0;\n            } else {','            } else if (focus == 7) {\n                pickScroll = 0;\n                screen = POWER;\n                focus = 0;\n            } else if (focus == 9) {\n                screen = CAJUZ_IPTV;focus = 0;pickScroll = 0;\n            } else {')
+        native('screen == REMOTE_KEYS ? 6 : screen == POWER ? 7 : 0;', 'screen == REMOTE_KEYS ? 6 : screen == POWER ? 7 : screen == CAJUZ_IPTV ? 9 : 0;')
+        # The original comparison and recommendation status are not relevant to this fork.
+        native('            y = drawComparison(c, y);\n            y = drawRecs(c, y + 26 * k);\n            drawNotices(c, y + 40 * k);','            drawNotices(c, y + 24 * k);')
+        native('            } else if (focus == 0) {\n                if (busy()) return;\n                screen = HOME_CHOICE;\n                focus = freeActive() ? 0 : 1;\n                homeTaken = freeActive() && HomeMode.homeIsTheirs(getContext());','            } else if (focus == 0) {\n                if (busy()) return;\n                SafeLauncher.choose(activity);')
+        native('return HomeMode.FREE.equals(state.optString("mode")) && !state.optBoolean("homeReverted");','return SafeLauncher.isDefault(activity);')
+        # Never offer an upstream APK under this fork's update action.
+        t=replace_method(t,"private void updateNow() {",'''            say("Atualize apenas com um APK assinado do Cajuz TV.");''')
+        t=replace_method(t,"private String updatesValue() {",'''            return "APK Cajuz TV";''')
+        t=t.replace('        Updates.schedule(this);','        // Cajuz release channel only; upstream automatic updater is not used. // Updates.schedule(this);',1)
+        t=t.replace('"Free My TV"','"Cajuz TV"').replace('"Free My TV " +','"Cajuz TV " +')
     (java/p.name).write_text(t)
 config=(up/"out/gen/io/freemytv/Config.java").read_text().replace(old,new)
 config=config.replace('TMDB_REGION = "";','TMDB_REGION = "BR";').replace('LANGUAGE = "auto";','LANGUAGE = "pt";').replace('GENERIC = true;','GENERIC = false;')
