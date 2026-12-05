@@ -95,3 +95,7 @@ Integração incremental: a composição IPTV mantém seus três blocos e a supe
 
 ## 1.4.0-alpha3 — player único (etapa 3/7)
 Biblioteca e guia encaminham a identidade do canal à HomeActivity singleTask; HomePlayback é o único criador de ExoPlayer. LivePreview só decodifica dados antigos. OK em tela cheia abre controles temporários por 4s; Voltar fecha controles e depois retorna à Home. Faixas de áudio/legendas reais do Media3, seleção de fontes, imagem, programação, favoritos, ocultação e reconexão. Buffering com quadro existente só avisa após 1s. Preserva numeração e biblioteca. A navegação de retorno da lista passa pela Home; diálogos ainda Android nativos. Testar na TV com streams reais.
+
+
+## 1.4.0-alpha4 — configurações e destinos (etapa 4/7)
+Central SettingsActivity única: removida renderização das antigas configurações. Submenu IPTV inclui configuração pelo celular com encerramento da sessão em onPause. MainActivity deixa de oferecer segunda Home e menu lateral; navegação superior de TV e busca; destinos administrativos com retorno ao menu de origem. Tons neutros e foco branco alinhados ao menu nativo. Gerenciamento de canais e regras de visibilidade serão reconstruídos na etapa 5; limpeza das opções upstream de conteúdo desativado e backup conjunto na etapa 6. Nenhum dado apagado.

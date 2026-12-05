@@ -136,7 +136,7 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
             assert a in t, "Native settings anchor changed: "+a[:90]
             t=t.replace(a,b,1)
         native("PICK_FROM = 9, WATCH_APPS = 10;", "PICK_FROM = 9, WATCH_APPS = 10, CAJUZ_IPTV = 11;")
-        native("case MAIN: return 9;", "case MAIN: return 10;\n                case CAJUZ_IPTV: return 9;")
+        native("case MAIN: return 9;", "case MAIN: return 10;\n                case CAJUZ_IPTV: return 10;")
         native('Ui.tr("Sleep Timer"), Ui.tr("TV Settings")};','Ui.tr("Sleep Timer"), Ui.tr("TV Settings"), "IPTV"};')
         native('Ui.tr("Remote Buttons"), Ui.tr("Sleep Timer"), Ui.tr("TV Settings")};','Ui.tr("Remote Buttons"), Ui.tr("Sleep Timer"), Ui.tr("TV Settings"), "IPTV"};')
         native('String[] values = {working ? "" : mode, Ui.tr("Preview"), "", "", "", "", "", "", ""};','String[] values = {working ? "" : mode, Ui.tr("Preview"), "", "", "", "", "", "", "", ""};')
@@ -144,12 +144,12 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         native('case HOME_CHOICE: {','case CAJUZ_IPTV: return iptvLabels()[row]+", "+iptvValues()[row];\n                case HOME_CHOICE: {')
         native('if (screen == MAIN) drawMain(c, seconds);','if (screen == CAJUZ_IPTV) drawIptv(c); else if (screen == MAIN) drawMain(c, seconds);')
         native('        private void drawMain(Canvas c, float seconds) {','''        private String[] iptvLabels() {
-            return new String[]{"Listas IPTV","Gerenciar canais","Favoritos","Guia de programação","Som na Home","Trocar fonte ao falhar","Proporção da imagem","Atualização EPG","Backup IPTV"};
+            return new String[]{"Listas IPTV","Gerenciar canais","Favoritos","Guia de programação","Som na Home","Trocar fonte ao falhar","Proporção da imagem","Atualização EPG","Configurar pelo celular","Backup IPTV"};
         }
 
         private String[] iptvValues() {
             Context c=getContext();
-            return new String[]{"","","","",CajuzPrefs.yes(c,"previewSound",false)?"Ligado":"Desligado",CajuzPrefs.failover(c)?"Ligado":"Desligado",CajuzPrefs.get(c,"resize","fit").equals("zoom")?"Zoom":CajuzPrefs.get(c,"resize","fit").equals("fill")?"Esticar":"Original",CajuzPrefs.get(c,"epgHours","6")+" h",""};
+            return new String[]{"","","","",CajuzPrefs.yes(c,"previewSound",false)?"Ligado":"Desligado",CajuzPrefs.failover(c)?"Ligado":"Desligado",CajuzPrefs.get(c,"resize","fit").equals("zoom")?"Zoom":CajuzPrefs.get(c,"resize","fit").equals("fill")?"Esticar":"Original",CajuzPrefs.get(c,"epgHours","6")+" h","",""};
         }
 
         private void drawIptv(Canvas c) {
@@ -180,8 +180,9 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
             else if(focus==6){String v=CajuzPrefs.get(c,"resize","fit");CajuzPrefs.set(c,"resize",v.equals("fit")?"zoom":v.equals("zoom")?"fill":"fit");}
             else if(focus==7){String v=CajuzPrefs.get(c,"epgHours","6");CajuzPrefs.set(c,"epgHours",v.equals("3")?"6":v.equals("6")?"12":v.equals("12")?"24":"3");}
             else {
-                String[] tabs={"Listas","Visibilidade","Favoritos","Guia","","","","","Backup"};
-                activity.startActivity(new Intent(activity,MainActivity.class).putExtra("cajuz_tab",tabs[focus]));
+                if(focus==8){activity.openCajuzPhone();return;}
+                String[] tabs={"Listas","Visibilidade","Favoritos","Guia","","","","","","Backup"};
+                activity.startActivity(new Intent(activity,MainActivity.class).putExtra("cajuz_tab",tabs[focus]).putExtra("from_settings",true));
             }
             invalidate();spoken.focusMoved();
         }
@@ -190,6 +191,8 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         native('if (tellWhy()) return;\n            if (screen == HOME_CHOICE)', 'if (tellWhy()) return;\n            if (screen == CAJUZ_IPTV) {activateIptv();return;}\n            if (screen == HOME_CHOICE)')
         native('            } else if (focus == 7) {\n                pickScroll = 0;\n                screen = POWER;\n                focus = 0;\n            } else {','            } else if (focus == 7) {\n                pickScroll = 0;\n                screen = POWER;\n                focus = 0;\n            } else if (focus == 9) {\n                screen = CAJUZ_IPTV;focus = 0;pickScroll = 0;\n            } else {')
         native('screen == REMOTE_KEYS ? 6 : screen == POWER ? 7 : 0;', 'screen == REMOTE_KEYS ? 6 : screen == POWER ? 7 : screen == CAJUZ_IPTV ? 9 : 0;')
+        native("    private SettingsView view;","    private SettingsView view;\n    private PhoneSetup cajuzPhone;\n    private void openCajuzPhone(){if(cajuzPhone!=null)cajuzPhone.close();cajuzPhone=new PhoneSetup(this);cajuzPhone.show();}")
+        native("    @Override protected void onPause() {","    @Override protected void onPause() {\n        if(cajuzPhone!=null){cajuzPhone.close();cajuzPhone=null;}")
         # Open the existing shelf editor directly from the IPTV home.
         native("        setContentView(view);\n    }","        setContentView(view);\n        if (getIntent().getBooleanExtra(\"cajuz_shelf\",false)) view.openShelfEditor(false);\n    }")
         native("return i == 0 ? Capabilities.NEED_SWITCH : i == 1 ? Capabilities.NEED_SCREENSAVER","return i == 0 ? null : i == 1 ? Capabilities.NEED_SCREENSAVER")
