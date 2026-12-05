@@ -1,4 +1,4 @@
-name: Cajuz TV 1.2.0 private signing handoff
+name: Cajuz TV 1.2.0 private signing handoff (final layout)
 on:
   push:
     branches: [cajuz-launcher]

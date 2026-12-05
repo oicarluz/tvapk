@@ -157,7 +157,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     }
     @Composable private fun HeaderIcon(id:String,selected:Boolean,modifier:Modifier=Modifier){
         val p=LocalGlass.current
-        Box(modifier.size(39.dp).clip(RoundedCornerShape(12.dp)).then(if(selected)Modifier.background(p.glassTop).border(2.dp,p.focus,RoundedCornerShape(12.dp))else Modifier),contentAlignment=Alignment.Center){
+        Box(modifier.size(34.dp).clip(RoundedCornerShape(12.dp)).then(if(selected)Modifier.background(p.glassTop).border(2.dp,p.focus,RoundedCornerShape(12.dp))else Modifier),contentAlignment=Alignment.Center){
             Canvas(Modifier.size(25.dp)){
                 val ink=p.text;val sw=1.8.dp.toPx();val r=size.width
                 when(id){
@@ -189,12 +189,12 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                 drawRect(Brush.radialGradient(listOf(p.halo,Color.Transparent),center=Offset(size.width*.91f,size.height*.10f),radius=size.width*.75f))
                 drawRect(Brush.radialGradient(listOf(p.halo.copy(alpha=if(p.light).18f else .09f),Color.Transparent),center=Offset(size.width*.04f,size.height*.89f),radius=size.width*.52f))
             }
-            val safeX=maxWidth*.04f;val safeY=maxHeight*.038f
+            val safeX=maxWidth*.04f;val safeY=maxHeight*.035f
             val usable=maxWidth-safeX*2
-            val headerH=40.dp;val headerGap=10.dp
+            val headerH=34.dp;val headerGap=8.dp
             val gap=12.dp;val tileW=(usable-6*gap)/7;val tileH=tileW*9f/16f
-            val railH=29.dp+7.dp+tileH+6.dp
-            val available=maxHeight-safeY*2-headerH-headerGap-railH*2-26.dp
+            val railH=25.dp+5.dp+tileH+4.dp
+            val available=maxHeight-safeY*2-headerH-headerGap-railH*2-20.dp
             val heroH=minOf(available,usable*.59f*9f/16f).coerceAtLeast(140.dp)
             val heroW=heroH*16f/9f
             val targetW=if(playback.full)maxWidth else heroW
@@ -218,13 +218,13 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                     Spacer(Modifier.height(headerGap))
                     Row(Modifier.fillMaxWidth().height(heroH),horizontalArrangement=Arrangement.spacedBy(14.dp)){
                         Spacer(Modifier.width(heroW).fillMaxHeight())
-                        Glass(Modifier.weight(1f).fillMaxHeight(),selected=currentRow=="hero"){
+                        Glass(Modifier.weight(1f).fillMaxHeight()){
                             ProgrammePanel(Modifier.fillMaxSize())
                         }
                     }
-                    Spacer(Modifier.height(13.dp))
+                    Spacer(Modifier.height(10.dp))
                     ContentRow("favorites",tiles("favorites"),tileW,tileH,currentRow,currentItem)
-                    Spacer(Modifier.height(13.dp))
+                    Spacer(Modifier.height(10.dp))
                     ContentRow("apps",tiles("apps"),tileW,tileH,currentRow,currentItem)
                 }
             }
@@ -278,12 +278,12 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         val activeIndex=rail.indexOfFirst{it.id==currentItem}
         LaunchedEffect(focused,activeIndex,rail.size){if(focused&&activeIndex>=0){val visible=rowState.layoutInfo.visibleItemsInfo.firstOrNull{it.index==activeIndex};if(visible==null||visible.offset<0||visible.offset+visible.size>rowState.layoutInfo.viewportEndOffset)rowState.scrollToItem(activeIndex)}}
         Column(Modifier.fillMaxWidth()){
-            Row(Modifier.fillMaxWidth().height(29.dp),verticalAlignment=Alignment.CenterVertically){
+            Row(Modifier.fillMaxWidth().height(25.dp),verticalAlignment=Alignment.CenterVertically){
                 Label(if(fav)"Canais favoritos" else "Apps fixados",size=25.sp,weight=FontWeight.SemiBold)
-                if(fav){Spacer(Modifier.weight(1f));Glass(Modifier.height(29.dp),selected=focused&&currentItem=="fav-manage",utility=true){Label("Ocultar em lote",Modifier.align(Alignment.Center).padding(horizontal=14.dp),size=17.sp,weight=FontWeight.Medium)}}
+                if(fav){Spacer(Modifier.weight(1f));Glass(Modifier.height(25.dp),selected=focused&&currentItem=="fav-manage",utility=true){Label("Ocultar em lote",Modifier.align(Alignment.Center).padding(horizontal=14.dp),size=17.sp,weight=FontWeight.Medium)}}
             }
-            Spacer(Modifier.height(7.dp))
-            LazyRow(state=rowState,horizontalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(vertical=3.dp),userScrollEnabled=false){
+            Spacer(Modifier.height(5.dp))
+            LazyRow(state=rowState,horizontalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(vertical=2.dp),userScrollEnabled=false){
                 items(rail,key={it.id}){tile->
                     val selected=focused&&tile.id==currentItem
                     Glass(Modifier.width(tileW).height(tileH),selected){
