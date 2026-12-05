@@ -49,3 +49,6 @@ Home em Kotlin/Compose Foundation e TV Material, sem menu de abas. Faixa de rel�
 
 ## 1.1.0-rc2
 Ocultação em lote com acesso direto da grade, busca, categoria e favoritos da Home. Barra de ações fixa, seleção pela linha inteira com OK, seleção por página ou de todos os resultados, ocultação/reexibição direta com confirmação. Filtros limpam seleção para evitar ações fora do escopo. Reexibição elimina aliases em uma passagem; regras persistentes continuam valendo. Backup e preferências preservados.
+
+## 1.1.1
+Home TV-first revisada com canvas proporcional a 720 unidades, cabeçalho sem caixas permanentes, hero real 16:9, nomes sem duplicação, fileiras compactas e miniatura a partir do conteúdo. Controle D-pad determinístico com estado de linha/item, memória por fileira e captura antes do remapeamento do upstream; PlayerView não participa do foco. Testes unitários de navegação incluídos; validação física necessária.

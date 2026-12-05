@@ -18,6 +18,10 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
     if p.name=="HomeActivity.java":
         t=t.replace("extends Activity {", "extends androidx.activity.ComponentActivity {", 1)
         t=t.replace("private HomeView home;", "private CajuzHome home;").replace("new HomeView(this)", "new CajuzHome(this)").replace("HomeView h = home;", "CajuzHome h = home;")
+        # Route D-pad to the Home controller before upstream remote remapping / Android focus.
+        anchor = "public boolean dispatchKeyEvent(KeyEvent event) {"
+        assert anchor in t, "Upstream dispatchKeyEvent anchor changed"
+        t=t.replace(anchor,anchor+"\n        if (home != null && home.homeRemote(event)) return true;",1)
         # The Cajuz startup policy is the only automatic playback entry point.
         t=t.replace('if (HomeMode.noteHomeShown(this) && SystemClock.elapsedRealtime() < 240_000 && "live".equals(Prefs.powerOn())) {', 'HomeMode.noteHomeShown(this);\n        if (false) {')
     if p.name=="HomeApps.java":
