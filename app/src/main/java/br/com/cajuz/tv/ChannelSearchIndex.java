@@ -46,6 +46,7 @@ final class ChannelSearchIndex {
         boolean numeric=q.matches("[0-9]{1,6}");
         int n=numeric?ChannelNumbers.parse(q):0;
         String digits=n>0?Integer.toString(n):q;
+        String[] terms=q.split("\\s+");
         ArrayList<Entry> exact=new ArrayList<>(),prefix=new ArrayList<>(),other=new ArrayList<>();
         for(Entry e:entries){
             if(onlyFavorites&&!favorites.contains(e.key))continue;
@@ -55,7 +56,7 @@ final class ChannelSearchIndex {
             if(q.isEmpty()){other.add(e);continue;}
             if(e.name.equals(q)||(numeric&&e.number.equals(digits))){exact.add(e);continue;}
             if(e.name.startsWith(q)||(numeric&&e.number.startsWith(digits))){prefix.add(e);continue;}
-            boolean all=true;for(String term:q.split("\\s+"))if(!e.name.contains(term)){all=false;break;}
+            boolean all=true;for(String term:terms)if(!e.name.contains(term)){all=false;break;}
             if(all||(numeric&&e.number.contains(digits)))other.add(e);
         }
         exact.addAll(prefix);exact.addAll(other);return exact;
