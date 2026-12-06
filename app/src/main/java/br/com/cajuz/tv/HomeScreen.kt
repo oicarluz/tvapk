@@ -46,7 +46,7 @@ import java.util.concurrent.Executors
 @Composable internal fun HomeScreen(
     activity:Activity,light:Boolean,playback:HomePlayback,currentRow:String,currentItem:String,
     favorites:List<HomeTile>,apps:List<HomeTile>,header:List<HomeTile>,appRevision:Int,digits:String,numberFeedback:String,controls:Int,
-    channelNumber:(MainActivity.Channel?)->String,logo:@Composable (String,Modifier)->Unit,banner:(String)->Bitmap?
+    channelNumber:(MainActivity.Channel?)->String,logo:@Composable (String,Modifier)->Unit,banner:(String)->Bitmap?,overlay:(@Composable ()->Unit)?=null
 ){
     val palette=if(light)GlassPalette.Light else GlassPalette.Dark
     val nativeScene=remember{NativeGlassScene()}
@@ -67,7 +67,7 @@ import java.util.concurrent.Executors
                 val videoH by animateDpAsState(targetH,tween(TvTokens.transitionMs),label="video-height")
                 val videoX by animateDpAsState(targetX,tween(TvTokens.transitionMs),label="video-x")
                 val videoY by animateDpAsState(targetY,tween(TvTokens.transitionMs),label="video-y")
-                if(!playback.full){
+                if(!playback.full&&overlay==null){
                     Column(Modifier.fillMaxSize().padding(horizontal=g.x.dp,vertical=g.y.dp)){
                         LauncherToolbar(activity,header,currentRow,currentItem)
                         Spacer(Modifier.height(HomeLayout.HEADER_GAP.dp))
@@ -83,6 +83,9 @@ import java.util.concurrent.Executors
                 }
                 // Keep this call at the same composition position when switching fullscreen.
                 HeroPlayer(activity,playback,currentRow=="hero",digits,numberFeedback,controls,channelNumber,logo,Modifier.absoluteOffset(videoX,videoY).size(videoW,videoH))
+                if(!playback.full&&overlay!=null){
+                    Box(Modifier.fillMaxSize().zIndex(10f).background(palette.base)){overlay()}
+                }
             }
         }
     }
