@@ -27,6 +27,11 @@ public class ResumePolicyTest {
         assertEquals(Action.CONFIGURE,action(true,false,false,false,false));
         assertEquals(Action.CHOOSE,action(true,true,false,false,false));
     }
+    @Test public void horizontalDpadNeedsACurrentChannelBeforeUsingZap(){
+        assertFalse(canZapFromHero(false));
+        assertTrue(canZapFromHero(true));
+    }
+
     @Test public void removedChannelCannotAutoselectAnother(){
         assertEquals(Action.RESUME,action(true,true,true,true,false));
         assertEquals(Action.MISSING,action(true,true,true,false,false));

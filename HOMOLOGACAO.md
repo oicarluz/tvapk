@@ -103,3 +103,4 @@ Revisão: tentar ativar uma fonte vazia com link inválido não deve ativá-la. 
 - Navegue pelos Favoritos antes de apertar OK no modo manual. Só mudar o foco não inicia um canal. As teclas de canal/número e OK no favorito continuam sendo escolhas explícitas.
 - Em um perfil descartável, cubra: sem canais (OK abre Listas), sem histórico (OK abre a Biblioteca), último canal oculto (aviso, sem nome/art antigo, OK abre Biblioteca sem tocar outro). Confira que o card nunca cita um programa inexistente.
 - Em perfil de teste com preferências explícitas Prévia e Tela cheia (Configurar pelo celular), confirme que ambas retomam apenas o último canal disponível e que o formulário mostra a opção configurada.
+- Antes do primeiro OK, teste Esquerda e Direita no destaque: não deve iniciar nenhum canal. Segurar OK no destaque de Continuar deve ter a mesma ação que um OK curto.

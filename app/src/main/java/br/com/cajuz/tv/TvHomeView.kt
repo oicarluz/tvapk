@@ -187,7 +187,8 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                 else->if(!HomeApps.open(activity,item,null))owner.toast("Entrada ou aplicativo indisponível")
             }},nativeItem=item,symbol=item.symbol)}+
             (if(nativeTop.none{it.kind==HomeApps.SETTINGS})listOf(HomeTile("settings","Configurações",{owner.tvSettings()},symbol="settings"))else emptyList())
-        "hero"->listOf(HomeTile("player",if(playback.channel==null)startCard.title else "TV ao vivo",::openPlayer,{owner.iptv("Ao vivo")}))
+        "hero"->listOf(HomeTile("player",if(playback.channel==null)startCard.title else "TV ao vivo",::openPlayer,
+            if(playback.channel==null)null else ({owner.iptv("Ao vivo")})))
         "favorites"->
             favorites.distinctBy{ChannelIdentity.key(it)}.map{c->HomeTile("fav:"+ChannelIdentity.key(c),c.name,{openFavorite(c)},{favoriteOptions(c)},channel=c)}+
             listOf(HomeTile("fav-add","Adicionar",{owner.iptv("Ao vivo")},{owner.tvBulkFavorites()}))
@@ -365,7 +366,8 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                 }else{
                     syncNavigation()
                     if(horizontal!=0&&navigation.row=="hero"){
-                        cancelFocusTune();if(e.repeatCount==0)zap(horizontal)
+                        cancelFocusTune()
+                        if(e.repeatCount==0&&ResumePolicy.canZapFromHero(playback.channel!=null))zap(horizontal)
                     }else{
                         val row=navigation.row;val item=navigation.item
                         if(delta!=0)navigation.vertical(delta)else navigation.horizontal(horizontal)
@@ -390,7 +392,10 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                     if(controlAtDown<0){if(playback.state==PlaybackPolicy.State.FAILED||playback.state==PlaybackPolicy.State.OFFLINE)showPlaybackOptions()else showControls()} else{hideControls();activateControl(controlAtDown)}
                 }else if(pressedRow==navigation.row&&pressedItem==navigation.item){
                     val currentStartKey=if(pressedRow=="hero"&&playback.channel==null)startCard.key() else null
-                    if(pressedRow=="hero"&&pressedStartKey!=currentStartKey)return true
+                    if(pressedRow=="hero"&&pressedStartKey!=currentStartKey){
+                        if(currentStartKey!=null)feedback("A opção mudou. Pressione OK novamente.")
+                        return true
+                    }
                     val tile=tiles(pressedRow).firstOrNull{it.id==pressedItem}
                     if(tile!=null){if(e.eventTime-pressedAt>=RemoteNavigationPolicy.LONG_OK_MS&&tile.longClick!=null)tile.longClick.invoke()else tile.click.invoke()}
                 }
@@ -856,7 +861,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                 ResumePolicy.Action.RESUME->next.channel?.let{openFavorite(it)}
                 ResumePolicy.Action.CONFIGURE->owner.iptv("Listas")
                 ResumePolicy.Action.CHOOSE,ResumePolicy.Action.MISSING->openLibrary(false)
-                ResumePolicy.Action.LOADING->Unit
+                ResumePolicy.Action.LOADING->feedback("Carregando biblioteca…")
             }
             return
         }

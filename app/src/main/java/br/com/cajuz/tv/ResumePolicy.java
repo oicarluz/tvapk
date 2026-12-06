@@ -20,6 +20,9 @@ final class ResumePolicy {
         return hasHistory&&available?Action.RESUME:Action.CHOOSE;
     }
 
+    /** Horizontal D-pad is navigation, not a first-channel shortcut. */
+    static boolean canZapFromHero(boolean hasCurrentChannel){return hasCurrentChannel;}
+
     static boolean auto(Mode mode,Action action){
         return action==Action.RESUME&&(mode==Mode.PREVIEW||mode==Mode.FULLSCREEN);
     }

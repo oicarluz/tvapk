@@ -1,4 +1,4 @@
-name: Cajuz TV 1.4.1-alpha11 release candidate regression private signing handoff
+name: Cajuz TV 1.4.1-alpha11 release candidate reviewed regression private signing handoff
 on:
   push:
     branches: [sage/continue-watching]
