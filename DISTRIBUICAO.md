@@ -1,6 +1,6 @@
 # Cajuz TV: compilação, assinatura e instalação
 
-Pacote: `br.com.cajuz.tv`. Android 8.0+ (API 26). Candidata deste PR: `1.4.1-alpha9`, build 40. O APK de teste deve ser uma compilação release assinada, nunca uma compilação debug.
+Pacote: `br.com.cajuz.tv`. Android 8.0+ (API 26). Candidata deste PR: `1.4.1-alpha10`, build 41. O APK de teste deve ser uma compilação release assinada, nunca uma compilação debug.
 
 ## Compilar e assinar
 
