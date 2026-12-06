@@ -293,8 +293,8 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         }
         return false
     }
-    private fun openSearch(){
-        cancelFocusTune();clearNumber();hideControls();searchOpen=true;searchHeader=0;searchSelected=-1
+    fun openSearch(){
+        cancelFocusTune();clearNumber();hideControls();if(playback.full)playback.leaveFull(all);searchOpen=true;searchHeader=0;searchSelected=-1
         refreshSearch(false)
     }
     private fun closeSearch(){
