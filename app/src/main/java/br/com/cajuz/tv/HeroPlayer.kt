@@ -44,7 +44,7 @@ import java.util.concurrent.Executors
 
 
 /** One mounted PlayerView; Home/fullscreen only change its bounds, never its player or MediaItem. */
-@Composable internal fun HeroPlayer(activity:Activity,playback:HomePlayback,focused:Boolean,digits:String,numberFeedback:String,controls:Int,
+@Composable internal fun HeroPlayer(activity:Activity,playback:HomePlayback,startCard:HomeStartCard,focused:Boolean,digits:String,numberFeedback:String,controls:Int,
     channelNumber:(MainActivity.Channel?)->String,logo:@Composable (String,Modifier)->Unit,modifier:Modifier=Modifier){
     val p=LocalGlass.current
             val shape=RoundedCornerShape(if(playback.full)0.dp else TvTokens.playerRadius)
@@ -59,15 +59,16 @@ import java.util.concurrent.Executors
                             val c=playback.channel
                             if(c!=null&&c.logo.isNotBlank()&&!hasUsableFrame)logo(c.logo,Modifier.size(80.dp))
                             if(c!=null)Label(c.name,size=24.sp,weight=FontWeight.SemiBold,lines=1,color=if(hasUsableFrame)Color.White else p.text)
-                            Label(playback.status,size=23.sp,weight=FontWeight.Medium,color=if(hasUsableFrame)Color.White else p.text,lines=2)
-                            val hint=when(playback.state){
+                            val staticCard=c==null&&!playback.full
+                            Label(if(staticCard)startCard.title else playback.status,size=23.sp,weight=FontWeight.Medium,color=if(hasUsableFrame)Color.White else p.text,lines=2)
+                            val hint=if(staticCard)startCard.hint else when(playback.state){
                                 PlaybackPolicy.State.EMPTY->"OK · Configurar listas IPTV"
                                 PlaybackPolicy.State.OFFLINE,PlaybackPolicy.State.FAILED->"OK reconectar · ▶ próximo canal"
                                 PlaybackPolicy.State.LIBRARY_LOADING->"Carregando biblioteca"
                                 PlaybackPolicy.State.READY->if(playback.audioOnly)"Transmissão de áudio" else "Preparando vídeo"
                                 else->"Aguarde a transmissão"
                             }
-                            Label(hint,color=if(hasUsableFrame)Color.White else p.secondary,size=20.sp,lines=2)
+                            if(hint.isNotBlank())Label(hint,color=if(hasUsableFrame)Color.White else p.secondary,size=20.sp,lines=2)
                         }
                     }
                 }
