@@ -79,6 +79,25 @@ public class RecentsListTest {
         assertEquals(-1, RecentsList.indexOfPkg(after, "gone"));
         assertEquals(-1, RecentsList.indexOfPkg(after, null));
     }
+    @Test public void returnFocusFollowsPackageAfterReordering() {
+        List<HomeApps.Item> recent = RecentsList.orderItems(Arrays.asList("a", "b"), items("a", "b"), "b");
+        RecentsList.ReturnFocus target = RecentsList.returnFocus(recent, "a", 3);
+        assertTrue(target.insideRecents);
+        assertEquals("a", recent.get(target.index).pkg);
+        assertEquals(1, target.index);
+    }
+    @Test public void returnFocusFromRemovedAppSelectsFolderNotOtherApp() {
+        List<HomeApps.Item> recent = RecentsList.orderItems(Arrays.asList("a", "b"), items("b"), "a");
+        assertEquals(Arrays.asList("b"), pkgs(recent));
+        RecentsList.ReturnFocus target = RecentsList.returnFocus(recent, "a", 3);
+        assertFalse(target.insideRecents);
+        assertEquals(3, target.index);
+    }
+    @Test public void returnFocusFromEmptyRecentsStaysAtFolder() {
+        RecentsList.ReturnFocus target = RecentsList.returnFocus(Collections.emptyList(), "a", 0);
+        assertFalse(target.insideRecents);
+        assertEquals(0, target.index);
+    }
     @Test public void nullInputsAreSafe() {
         assertTrue(RecentsList.orderItems(null, null, null).isEmpty());
         assertTrue(RecentsList.orderItems(Arrays.asList("a"), null, "a").isEmpty());

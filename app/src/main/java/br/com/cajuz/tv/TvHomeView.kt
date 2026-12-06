@@ -484,13 +484,20 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         drawerPendingRecentsPkg=pkg
         openAppsDrawer(recentsReturnOriginRow.takeIf{it.isNotEmpty()},recentsReturnOriginItem.takeIf{it.isNotEmpty()})
     }
-    /** Applied when the drawer reload finishes after a return: enter the Recents folder and select the returned app by package. Falls back to the top when the package is gone (uninstalled while away). */
+    /** Restore the same package, or focus the Recentes folder without entering it. */
     private fun enterRecentsAfterReturn(){
         val pkg=drawerPendingRecentsPkg?:return
         drawerPendingRecentsPkg=null
-        val folder=drawerRoot.firstOrNull{it.key==RecentsList.KEY}?:return
-        enterDrawerFolder(folder)
-        drawerSelected=RecentsList.indexOfPkg(folder.children?:emptyList(),pkg).coerceAtLeast(0)
+        val rootIndex=drawerRoot.indexOfFirst{it.key==RecentsList.KEY}
+        if(rootIndex<0)return
+        val folder=drawerRoot[rootIndex]
+        val target=RecentsList.returnFocus(folder.children,pkg,rootIndex)
+        if(target.insideRecents){
+            enterDrawerFolder(folder)
+        }else{
+            drawerFolder=null;drawerItems=drawerRoot
+        }
+        drawerSelected=target.index
         drawerTopRow=AppsDrawerNavigation.topRow(drawerSelected,0,drawerItems.size)
     }
     private fun drawerBack(){
