@@ -32,7 +32,7 @@ internal class NativeGlassScene {
         if(width<=0||height<=0)return
         if(ready&&w==width&&h==height&&isLight==light)return
         w=width;h=height;isLight=light
-        val base=if(light)0xFFEBEBF0.toInt() else 0xFF141416.toInt()
+        val base=CajuzVisualTokens.of(light).base
         scene.palette.set(base,base,base)
         scene.setSize(w,h)
         scene.setMotion(0f,0f)
@@ -45,9 +45,10 @@ internal class NativeGlassScene {
     }
     fun glass(canvas:Canvas,x:Float,y:Float,width:Float,height:Float,radius:Float,focused:Boolean,platter:Boolean,light:Boolean){
         rect.set(0f,0f,width,height)
-        val tint=if(light)0xFFFFFFFF.toInt() else 0xFF111113.toInt()
+        val palette=CajuzVisualTokens.of(light)
+        val tint=palette.tint
         if(!ready||!canvas.isHardwareAccelerated){
-            fallback.color=if(light)0xBFFFFFFF.toInt() else 0xFF252527.toInt()
+            fallback.color=palette.glassBottom
             canvas.drawRoundRect(rect,radius,radius,fallback)
             return
         }
