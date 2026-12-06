@@ -47,6 +47,20 @@ import java.util.concurrent.Executors
 class TvHomeView(private val activity:Activity,private val owner:CajuzHome):FrameLayout(activity){
     private val playback=HomePlayback(activity)
     private var channelIndex=ChannelIndex.empty()
+    private val searchReader=Executors.newSingleThreadExecutor()
+    private var searchGeneration=0
+    private var searchOpen by mutableStateOf(false)
+    private var searchBusy by mutableStateOf(false)
+    private var searchQuery by mutableStateOf("")
+    private var searchCountry by mutableStateOf("")
+    private var searchCategory by mutableStateOf("")
+    private var searchSource by mutableStateOf("")
+    private var searchFavorites by mutableStateOf(false)
+    private var searchHeader by mutableIntStateOf(0)
+    private var searchSelected by mutableIntStateOf(-1)
+    private var searchResults by mutableStateOf<List<ChannelSearchIndex.Entry>>(emptyList())
+    private var searchPressedAt=0L
+    private var searchPressedTarget=""
     private var confirmDigits=false
     private var controlAtDown=-1
     private var all by mutableStateOf<List<MainActivity.Channel>>(emptyList())
@@ -73,6 +87,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         libraryLoaded=loaded;all=c;favorites=f;channelIndex=index;playback.setIndex(index);light=CajuzTheme.isLight(activity)
         cancelFocusTune();clearNumber();syncNavigation();navRevision++
         ensureChannel()
+        if(searchOpen)refreshSearch(true)
     }
     fun refreshApps(pkg:String?){
         if(dead)return
@@ -89,12 +104,12 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
             }
         }
     }
-    fun beginLibraryLoad(){libraryLoaded=false;playback.libraryLoading()}
-    fun resume(){if(dead)return;homeActive=true;pressedKey=0;playback.resume();light=CajuzTheme.isLight(activity);ensureChannel()}
+    fun beginLibraryLoad(){libraryLoaded=false;if(searchOpen){searchGeneration++;searchBusy=true};playback.libraryLoading()}
+    fun resume(){if(dead)return;homeActive=true;pressedKey=0;searchPressedTarget="";playback.resume();light=CajuzTheme.isLight(activity);ensureChannel()}
     fun pause(){hideControls();homeActive=false;pressedKey=0;cancelFocusTune();clearNumber();remoteHandler.removeCallbacksAndMessages(null);numberFeedback="";playback.pause()}
-    fun destroy(){dead=true;pause();shelfReader.shutdownNow();playback.destroy();compose.disposeComposition();imgCache.evictAll()}
+    fun destroy(){dead=true;pause();searchReader.shutdownNow();shelfReader.shutdownNow();playback.destroy();compose.disposeComposition();imgCache.evictAll()}
     fun returnTop(){resetNavigation()}
-    fun resetForHome(){requestedChannel=null;hideControls();pressedKey=0;cancelFocusTune();clearNumber();if(playback.full)playback.leaveFull(all);resetNavigation();ensureChannel()}
+    fun resetForHome(){closeSearch();requestedChannel=null;hideControls();pressedKey=0;cancelFocusTune();clearNumber();if(playback.full)playback.leaveFull(all);resetNavigation();ensureChannel()}
     private val navigation=HomeNavigation()
     private var navRevision by mutableIntStateOf(0)
     private val remoteHandler=android.os.Handler(android.os.Looper.getMainLooper())
@@ -112,7 +127,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private var pressedRow=""
     private var pressedItem=""
     private fun tiles(row:String):List<HomeTile> = when(row){
-        "header"->listOf(HomeTile("search","Buscar canais",{owner.iptv("Buscar")}),HomeTile("network","Rede",{SafeLauncher.network(activity)},symbol="wifi"))+
+        "header"->listOf(HomeTile("search","Buscar canais",::openSearch),HomeTile("network","Rede",{SafeLauncher.network(activity)},symbol="wifi"))+
             nativeTop.map{item->HomeTile("top:"+item.key,item.label,{when(item.kind){
                 HomeApps.INPUTS->owner.showInputs()
                 HomeApps.SETTINGS->owner.tvSettings()
@@ -135,7 +150,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private fun rows():List<String> = listOf("header","hero","favorites","apps")
     private fun syncNavigation(){navigation.sync(rows().associateWith{row->tiles(row).map{it.id}})}
     private fun resetNavigation(){cancelFocusTune();clearNumber();syncNavigation();navigation.go("hero");navRevision++}
-    fun requestChannel(key:String){requestedChannel=key;hideControls();ensureChannel()}
+    fun requestChannel(key:String){closeSearch();requestedChannel=key;hideControls();ensureChannel()}
     private fun hideControls(){controlTimeout?.let{remoteHandler.removeCallbacks(it)};controlTimeout=null;controls=-1}
     private fun showControls(index:Int=0){controls=index;controlTimeout?.let{remoteHandler.removeCallbacks(it)};val task=Runnable{if(pressedKey==0){controls=-1;controlTimeout=null}else showControls(controls)};controlTimeout=task;remoteHandler.postDelayed(task,PlayerControlPolicy.HIDE_MS)}
     private fun cancelFocusTune(){
@@ -204,6 +219,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         val key=e.keyCode
         val down=e.action==AndroidKey.ACTION_DOWN
         val up=e.action==AndroidKey.ACTION_UP
+        if(searchOpen&&!playback.full)return searchRemote(e)
         if(e.isCanceled){pressedKey=0;confirmDigits=false;cancelFocusTune();clearNumber();return false}
         val digit=when(key){
             in AndroidKey.KEYCODE_0..AndroidKey.KEYCODE_9->key-AndroidKey.KEYCODE_0
@@ -224,7 +240,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
             if(up){
                 pressedKey=0;cancelFocusTune()
                 if(digits.isNotEmpty()){clearNumber();return true}
-                cancelNumberFeedback();if(controls>=0){hideControls();return true};if(playback.full)playback.leaveFull(all);resetNavigation()
+                cancelNumberFeedback();if(controls>=0){hideControls();return true};if(playback.full)playback.leaveFull(all);if(!searchOpen)resetNavigation()
             }
             return true
         }
@@ -277,6 +293,127 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         }
         return false
     }
+    private fun openSearch(){
+        cancelFocusTune();clearNumber();hideControls();searchOpen=true;searchHeader=0;searchSelected=-1
+        refreshSearch(false)
+    }
+    private fun closeSearch(){
+        searchGeneration++;searchOpen=false;searchBusy=false;searchPressedTarget="";searchSelected=-1
+    }
+    private fun countryLabel(code:String):String=if(code=="?")"Não informado" else Locale("",code).getDisplayCountry(Locale.getDefault()).ifBlank{code}
+    private fun searchLabels():List<String> = listOf(
+        searchQuery.ifBlank{"Buscar por nome ou número"},
+        if(searchFavorites)"Favoritos ✓" else "Todos",
+        if(searchCountry.isEmpty())"País" else countryLabel(searchCountry),
+        searchCategory.ifBlank{"Categoria"},
+        if(searchSource.isEmpty())"Lista" else channelIndex.search.sourceLabel(searchSource),
+        "Limpar")
+    private fun refreshSearch(keepSelection:Boolean){
+        if(!searchOpen||dead)return
+        val token=++searchGeneration
+        if(!libraryLoaded){searchBusy=true;return}
+        val index=channelIndex.search
+        val query=searchQuery;val country=searchCountry;val category=searchCategory;val source=searchSource;val only=searchFavorites
+        val favoriteKeys=favorites.map{ChannelIdentity.key(it)}.toHashSet()
+        val oldKey=if(keepSelection)searchResults.getOrNull(searchSelected)?.key else null
+        if(!keepSelection)searchSelected=-1
+        searchBusy=true
+        searchReader.execute{
+            val found=index.find(query,country,category,source,only,favoriteKeys)
+            remoteHandler.post{
+                if(dead||!searchOpen||token!=searchGeneration)return@post
+                searchResults=found;searchBusy=false
+                if(oldKey!=null)searchSelected=found.indexOfFirst{it.key==oldKey}
+                if(searchSelected !in found.indices)searchSelected=-1
+            }
+        }
+    }
+    private fun editSearch(){
+        val input=CajuzDesign.editText(activity).apply{
+            isSingleLine=true;setText(searchQuery);setSelection(text.length)
+            hint="Nome ou número do canal";imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        }
+        val dialog=CajuzDesign.dialog(activity).setTitle("Buscar canais").setView(input)
+            .setNegativeButton("Cancelar",null).setPositiveButton("Buscar"){_,_->searchQuery=input.text.toString().trim();refreshSearch(false)}.create()
+        input.setOnEditorActionListener{_,action,_->
+            if(action==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH){dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();true}else false
+        }
+        dialog.setOnShowListener{
+            input.requestFocus()
+            dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        }
+        dialog.show()
+    }
+    private fun pickSearchFilter(index:Int){
+        val data=channelIndex.search
+        val values=when(index){2->data.countries;3->data.categories;else->data.sources}
+        val current=when(index){2->searchCountry;3->searchCategory;else->searchSource}
+        val labels=listOf("Todos")+values.map{when(index){2->countryLabel(it);3->it;else->data.sourceLabel(it)}}
+        CajuzDesign.dialog(activity).setTitle(when(index){2->"País";3->"Categoria";else->"Lista"})
+            .setSingleChoiceItems(labels.toTypedArray(),if(current.isEmpty())0 else values.indexOf(current)+1){d,i->
+                val value=if(i==0)"" else values[i-1]
+                when(index){2->searchCountry=value;3->searchCategory=value;else->searchSource=value}
+                d.dismiss();refreshSearch(false)
+            }.setNegativeButton("Voltar",null).show()
+    }
+    private fun searchOptions(c:MainActivity.Channel){
+        val favorite=favorites.any{ChannelIdentity.key(it)==ChannelIdentity.key(c)}
+        CajuzDesign.dialog(activity).setTitle(c.name).setItems(arrayOf("Assistir",if(favorite)"Remover favorito" else "Adicionar favorito","Ocultar canal")){_,i->
+            when(i){0->openFavorite(c);1->if(favorite)owner.changeFavorite(c,false)else owner.addFavorite(c);2->owner.changeFavorite(c,true)}
+        }.setNegativeButton("Voltar",null).show()
+    }
+    private fun searchRemote(e:AndroidKey):Boolean{
+        val key=e.keyCode;val down=e.action==AndroidKey.ACTION_DOWN;val up=e.action==AndroidKey.ACTION_UP
+        if(e.isCanceled){searchPressedTarget="";return true}
+        if(key==AndroidKey.KEYCODE_BACK){if(up){closeSearch();navigation.go("header");navRevision++};return true}
+        if(key==AndroidKey.KEYCODE_DPAD_LEFT||key==AndroidKey.KEYCODE_DPAD_RIGHT||key==AndroidKey.KEYCODE_DPAD_UP||key==AndroidKey.KEYCODE_DPAD_DOWN){
+            if(down){
+                searchPressedTarget=""
+                if(searchSelected<0){
+                    when(key){
+                        AndroidKey.KEYCODE_DPAD_LEFT->searchHeader=(searchHeader-1).coerceAtLeast(0)
+                        AndroidKey.KEYCODE_DPAD_RIGHT->searchHeader=(searchHeader+1).coerceAtMost(5)
+                        AndroidKey.KEYCODE_DPAD_DOWN->if(!searchBusy&&searchResults.isNotEmpty())searchSelected=0
+                    }
+                }else{
+                    val last=searchResults.lastIndex
+                    when(key){
+                        AndroidKey.KEYCODE_DPAD_UP->if(searchSelected<4)searchSelected=-1 else searchSelected-=4
+                        AndroidKey.KEYCODE_DPAD_DOWN->if(searchSelected+4<=last)searchSelected+=4
+                        AndroidKey.KEYCODE_DPAD_LEFT->if(searchSelected%4>0)searchSelected--
+                        AndroidKey.KEYCODE_DPAD_RIGHT->if(searchSelected%4<3&&searchSelected<last)searchSelected++
+                    }
+                }
+            }
+            return true
+        }
+        if(key==AndroidKey.KEYCODE_DPAD_CENTER||key==AndroidKey.KEYCODE_ENTER||key==AndroidKey.KEYCODE_NUMPAD_ENTER){
+            val target=if(searchSelected<0)"header:"+searchHeader else searchResults.getOrNull(searchSelected)?.key.orEmpty()
+            if(down&&e.repeatCount==0){searchPressedAt=e.eventTime;searchPressedTarget=target}
+            if(up){
+                val valid=target.isNotEmpty()&&target==searchPressedTarget;searchPressedTarget=""
+                if(valid){
+                    if(searchSelected<0){
+                        when(searchHeader){
+                            0->editSearch()
+                            1->{searchFavorites=!searchFavorites;refreshSearch(false)}
+                            2,3,4->pickSearchFilter(searchHeader)
+                            5->{searchQuery="";searchCountry="";searchCategory="";searchSource="";searchFavorites=false;refreshSearch(false)}
+                        }
+                    }else if(!searchBusy){
+                        searchResults.getOrNull(searchSelected)?.channel?.let{c->
+                            if(e.eventTime-searchPressedAt>=RemoteNavigationPolicy.LONG_OK_MS)searchOptions(c)else openFavorite(c)
+                        }
+                    }
+                }
+            }
+            return true
+        }
+        if(key==AndroidKey.KEYCODE_MENU){if(up&&!searchBusy)searchResults.getOrNull(searchSelected)?.channel?.let{searchOptions(it)};return true}
+        // Numeric/CH keys must not tune behind the search screen.
+        if(key in AndroidKey.KEYCODE_0..AndroidKey.KEYCODE_9||key in AndroidKey.KEYCODE_NUMPAD_0..AndroidKey.KEYCODE_NUMPAD_9||key==AndroidKey.KEYCODE_CHANNEL_UP||key==AndroidKey.KEYCODE_CHANNEL_DOWN)return true
+        return false
+    }
     private fun ensureChannel(){
         if(!homeActive||!libraryLoaded)return
         val request=requestedChannel
@@ -305,7 +442,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
             2->showImageOptions()
             3->showSourceOptions()
             4->showPlaybackOptions()
-            5->{playback.leaveFull(all);resetNavigation()}
+            5->{playback.leaveFull(all);if(!searchOpen)resetNavigation()}
         }
     }
     private fun showTrackOptions(type:Int){
@@ -386,6 +523,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         val revision=navRevision
         val currentRow=remember(revision){navigation.row}
         val currentItem=remember(revision){navigation.item}
-        HomeScreen(activity,light,playback,currentRow,currentItem,tiles("favorites"),tiles("apps"),tiles("header"),appRevision,digits,numberFeedback,controls,::channelNumber,{url,mod->RemoteImage(url,mod)},::appBanner)
+        val overlay:(@Composable ()->Unit)?=if(searchOpen){{ChannelSearchScreen(searchLabels(),searchHeader,searchSelected,searchResults,searchBusy){url,mod->RemoteImage(url,mod)}}}else null
+        HomeScreen(activity,light,playback,currentRow,currentItem,tiles("favorites"),tiles("apps"),tiles("header"),appRevision,digits,numberFeedback,controls,::channelNumber,{url,mod->RemoteImage(url,mod)},::appBanner,overlay)
     }
 }
