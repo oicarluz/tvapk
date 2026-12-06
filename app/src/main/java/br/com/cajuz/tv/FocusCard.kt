@@ -27,8 +27,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -44,7 +46,16 @@ import java.util.concurrent.Executors
 
 
     @Composable internal fun Label(s:String,modifier:Modifier=Modifier,size:TextUnit=TvTokens.secondarySize,color:Color=LocalGlass.current.text,weight:FontWeight=FontWeight.Normal,lines:Int=1){
-        Text(s,modifier=modifier,color=color,fontSize=size,fontWeight=weight,lineHeight=(size.value*1.18f).sp,maxLines=lines,overflow=TextOverflow.Ellipsis)
+        val context=LocalContext.current
+        val family=remember(context,weight){
+            Ui.init(context)
+            FontFamily(when {
+                weight.weight>=600 -> Ui.semibold
+                weight.weight>=500 -> Ui.medium
+                else -> Ui.regular
+            })
+        }
+        Text(s,modifier=modifier,color=color,fontSize=size,fontWeight=weight,fontFamily=family,lineHeight=(size.value*1.18f).sp,maxLines=lines,overflow=TextOverflow.Ellipsis)
     }
     @Composable internal fun Meter(value:Float,modifier:Modifier=Modifier){
         val p=LocalGlass.current
