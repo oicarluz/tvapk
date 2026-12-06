@@ -5,6 +5,16 @@ import static org.junit.Assert.*;
 import static br.com.cajuz.tv.ResumePolicy.*;
 
 public class ResumePolicyTest {
+    @Test public void transientLaunchAcceptsFreshColdOrWarmRequests(){
+        assertTrue(ResumePolicy.acceptsTransientLaunch(false,false));
+    }
+
+    @Test public void transientLaunchCannotReplayOnRestore(){
+        assertFalse(ResumePolicy.acceptsTransientLaunch(true,false));
+        assertFalse(ResumePolicy.acceptsTransientLaunch(false,true));
+        assertFalse(ResumePolicy.acceptsTransientLaunch(true,true));
+    }
+
     @Test public void noPreferenceAndIdleNeverAutoplay(){
         assertEquals(Mode.CONFIRM,mode(null));
         assertEquals(Mode.CONFIRM,mode("idle"));

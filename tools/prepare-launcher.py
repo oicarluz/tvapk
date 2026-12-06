@@ -28,7 +28,10 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
     if p.name=="HomeActivity.java":
         t=t.replace("extends Activity {", "extends androidx.activity.ComponentActivity {", 1)
         t=t.replace("private HomeView home;", "private CajuzHome home;").replace("new HomeView(this)", "new CajuzHome(this)").replace("HomeView h = home;", "CajuzHome h = home;")
-        t=t.replace('        setContentView(home);','        setContentView(home);\n        String chosen=getIntent().getStringExtra("cajuz_play_channel");\n        if(chosen!=null){getIntent().removeExtra("cajuz_play_channel");home.openIptvChannel(chosen);}\n        else if(getIntent().getBooleanExtra("cajuz_open_search",false)){getIntent().removeExtra("cajuz_open_search");home.openChannelSearch();}',1)
+        anchor = '        setContentView(home);'
+        assert t.count(anchor) == 1, "Upstream HomeActivity content-view anchor changed"
+        assert "onCreate(Bundle savedInstanceState)" in t, "Upstream HomeActivity create signature changed"
+        t=t.replace(anchor,anchor+"\n        handleCajuzTransientRequest(getIntent(), savedInstanceState != null);",1)
         # Route D-pad to the Home controller before upstream remote remapping / Android focus.
         anchor = "public boolean dispatchKeyEvent(KeyEvent event) {"
         assert anchor in t, "Upstream dispatchKeyEvent anchor changed"
@@ -38,12 +41,27 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         t=replace_method(t,"@Override protected void onNewIntent(Intent intent) {",'''        super.onNewIntent(intent);
         setIntent(intent);
         if (home == null) return;
-        String chosen=intent==null?null:intent.getStringExtra("cajuz_play_channel");
-        if(chosen!=null){intent.removeExtra("cajuz_play_channel");home.openIptvChannel(chosen);return;}
-        if(intent!=null&&intent.getBooleanExtra("cajuz_open_search",false)){intent.removeExtra("cajuz_open_search");home.openChannelSearch();return;}
+        if (handleCajuzTransientRequest(intent, false)) return;
         if (wantsAllApps(intent)) { home.showAllApps(); return; }
         if (intent != null && intent.getBooleanExtra(EXTRA_INPUTS,false)) { home.showInputs(); return; }
         home.reset(true);''')
+        marker = "    @Override protected void onNewIntent(Intent intent) {"
+        assert t.count(marker) == 1, "Upstream HomeActivity warm-start anchor changed"
+        t=t.replace(marker,'''    /** Direct commands belong to a launch, never to a restored task. */
+    private boolean handleCajuzTransientRequest(Intent intent, boolean recreating) {
+        if (intent == null) return false;
+        String channel = intent.getStringExtra("cajuz_play_channel");
+        boolean search = intent.getBooleanExtra("cajuz_open_search", false);
+        intent.removeExtra("cajuz_play_channel");
+        intent.removeExtra("cajuz_open_search");
+        boolean fromHistory = (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (!ResumePolicy.acceptsTransientLaunch(recreating, fromHistory)) return false;
+        if (channel != null) { home.openIptvChannel(channel); return true; }
+        if (search) { home.openChannelSearch(); return true; }
+        return false;
+    }
+
+'''+marker,1)
         t=t.replace("    @Override protected void onDestroy() {",'''    @Override public void onBackPressed() {
         if (home != null) home.reset(true);
         else SafeLauncher.openHomeSettings(this);

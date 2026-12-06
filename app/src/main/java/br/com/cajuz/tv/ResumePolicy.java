@@ -20,6 +20,11 @@ final class ResumePolicy {
         return hasHistory&&available?Action.RESUME:Action.CHOOSE;
     }
 
+    /** One-shot play/search requests must not be replayed by a restored activity. */
+    static boolean acceptsTransientLaunch(boolean recreating, boolean fromHistory){
+        return !recreating && !fromHistory;
+    }
+
     /** Horizontal D-pad is navigation, not a first-channel shortcut. */
     static boolean canZapFromHero(boolean hasCurrentChannel){return hasCurrentChannel;}
 
