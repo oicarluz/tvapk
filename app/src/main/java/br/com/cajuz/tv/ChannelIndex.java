@@ -7,7 +7,12 @@ final class ChannelIndex {
     private final Map<String,List<MainActivity.Channel>> byIdentity=new HashMap<>();
     private final NavigableMap<Integer,MainActivity.Channel> numbers=new TreeMap<>();
     private final Map<String,MainActivity.Channel> representatives=new HashMap<>();
+    final ChannelSearchIndex search;
     ChannelIndex(List<MainActivity.Channel> sources,List<MainActivity.Channel> collapsed,ToIntFunction<MainActivity.Channel> number){
+        this(sources,collapsed,number,Collections.emptyMap());
+    }
+    ChannelIndex(List<MainActivity.Channel> sources,List<MainActivity.Channel> collapsed,ToIntFunction<MainActivity.Channel> number,Map<String,String> labels){
+        search=new ChannelSearchIndex(sources,collapsed,number,labels);
         for(MainActivity.Channel c:sources)byIdentity.computeIfAbsent(ChannelIdentity.key(c),k->new ArrayList<>()).add(c);
         for(MainActivity.Channel c:collapsed){representatives.put(ChannelIdentity.key(c),c);int n=number.applyAsInt(c);if(n>0)numbers.putIfAbsent(n,c);}
     }
