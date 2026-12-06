@@ -197,7 +197,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         names.add("Ocultar canal");commands.add{owner.changeFavorite(c,true)}
         names.add("Ocultar em lote");commands.add{owner.tvBulkFavorites()}
         names.add("Gerenciar canais");commands.add{owner.iptv("Ao vivo")}
-        AlertDialog.Builder(activity).setTitle(c.name).setItems(names.toTypedArray()){_,i->commands[i].invoke()}.setNegativeButton("Voltar",null).show()
+        CajuzDesign.dialog(activity).setTitle(c.name).setItems(names.toTypedArray()){_,i->commands[i].invoke()}.setNegativeButton("Voltar",null).show()
     }
     fun onRemote(e:AndroidKey):Boolean{
         if(!homeActive||dead||!activity.hasWindowFocus())return false
@@ -330,32 +330,32 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
             }
         }
         if(labels.size<=(if(text)2 else 1)){feedback("Nenhuma faixa disponível");return}
-        AlertDialog.Builder(activity,android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(if(text)"Legendas" else "Faixas de áudio")
+        CajuzDesign.dialog(activity).setTitle(if(text)"Legendas" else "Faixas de áudio")
             .setSingleChoiceItems(labels.toTypedArray(),selected){dialog,i->if(playback.player===p&&p.currentMediaItem?.mediaId==currentMedia)actions[i]();dialog.dismiss()}
             .setNegativeButton("Fechar",null).show()
     }
     private fun showImageOptions(){
         val modes=arrayOf("fit","fill","zoom")
-        AlertDialog.Builder(activity,android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Proporção da imagem")
+        CajuzDesign.dialog(activity).setTitle("Proporção da imagem")
             .setSingleChoiceItems(arrayOf("Original","Preencher","Zoom"),modes.indexOf(CajuzPrefs.get(activity,"resize","fit")).coerceAtLeast(0)){d,i->playback.setImage(modes[i]);d.dismiss()}.setNegativeButton("Fechar",null).show()
     }
     private fun showSourceOptions(){
         val sources=playback.sources()
         if(sources.isEmpty()){feedback("Nenhuma fonte disponível");return}
         val labels=listOf("Automático")+sources.mapIndexed{i,c->"Fonte "+(i+1)+" · "+ChannelIdentity.qualityLabel(c)+" · "+c.name}
-        AlertDialog.Builder(activity,android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Fontes e qualidade")
+        CajuzDesign.dialog(activity).setTitle("Fontes e qualidade")
             .setItems(labels.toTypedArray()){_,i->playback.chooseSource(if(i==0)null else sources[i-1])}.setNegativeButton("Fechar",null).show()
     }
     private fun showProgramme(){
         val schedule=playback.programmes().filter{it.end>System.currentTimeMillis()}.take(24)
         val body=schedule.joinToString("\n\n"){tvTime(it.start)+" – "+tvTime(it.end)+" · "+it.title+if(it.desc.isNullOrBlank())"" else "\n"+it.desc}
-        AlertDialog.Builder(activity,android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Programação").setMessage(body.ifBlank{"Nenhum programa disponível."}).setPositiveButton("Fechar",null).show()
+        CajuzDesign.dialog(activity).setTitle("Programação").setMessage(body.ifBlank{"Nenhum programa disponível."}).setPositiveButton("Fechar",null).show()
     }
     private fun showPlaybackOptions(){
         val c=playback.channel
         if(c==null){if(libraryLoaded)owner.iptv("Listas");return}
         val favorite=favorites.any{ChannelIdentity.key(it)==ChannelIdentity.key(c)}
-        AlertDialog.Builder(activity,android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(c.name)
+        CajuzDesign.dialog(activity).setTitle(c.name)
             .setItems(arrayOf(if(favorite)"Remover favorito" else "Adicionar favorito","Programação","Ocultar canal","Tentar reconectar","Próximo canal","Configurações de rede"),{_,i->when(i){
                 0->if(favorite)owner.changeFavorite(c,false)else owner.addFavorite(c)
                 1->showProgramme()
