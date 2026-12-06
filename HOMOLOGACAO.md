@@ -81,3 +81,11 @@ Revisão: tentar ativar uma fonte vazia com link inválido não deve ativá-la. 
 - Alternar intervalo, voltar à tela e confirmar a preferência. Com dados de teste, atualizar uma fonte válida e confirmar a hora de atualização; se o próximo link falhar, o último guia válido deve permanecer.
 - Abrir Ver programação e voltar à tela do Guia; conferir associação e horários no player sem alterar listas, números, favoritos ou regras de visibilidade.
 - Na raiz da gaveta, conferir 0, 1 e mais de um recente; a pasta normal não muda e o selo Fixado deve continuar só nos apps fixados. Repetir os dois retornos de foco com controle.
+
+## Backup e restauração · 1.4.1-alpha9 (build 40)
+
+- Com o controle, abra Configurações → Backup e restauração e também Canais e listas → Backup e restauração. Cancele o seletor de cada ação; o foco deve voltar ao botão que abriu.
+- Em um perfil de teste, confira um arquivo sintético válido de cada escopo: launcher, IPTV e completo. Compare as contagens de entradas e o texto do que é preservado. Arquivos incompletos ou inválidos não entram na etapa de restauração.
+- Conferir um arquivo não altera a biblioteca. Em Restaurar deste arquivo, confirme que Manter dados atuais tem o primeiro foco. Pressione OK ou Voltar nesse estado e confira que a seleção retorna a Restaurar deste arquivo, sem aplicar nada.
+- Teste restauração efetiva apenas em um perfil descartável, com dados sintéticos. Nunca use uma biblioteca de produção para homologar.
+- A data de exportação indica que a escrita foi concluída neste dispositivo. Não garante que o arquivo continua no lugar nem que foi conferido.
