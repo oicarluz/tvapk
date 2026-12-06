@@ -21,7 +21,6 @@ final class ChannelManager {
     private BaseAdapter adapter;
     private Snapshot undo;
     private LinearLayout toolbar;
-    private static final int WHITE=0xfff5f5f7, GRAY=0xffababaf, GREEN=0xff65d89a, BG=0xff141416;
 
     ChannelManager(MainActivity activity){a=activity;bulk=!a.selected.isEmpty()||a.vScope!=null||a.vOnlyFavorites;selected.addAll(a.selected);}
     private final class Snapshot {
@@ -55,9 +54,9 @@ final class ChannelManager {
         bulkButton=a.button("Em lote",()->{if(bulk)batchMenu();else{bulk=true;selected.clear();refresh(false);list.requestFocus();}});a.add(tools,bulkButton,-2,40);
         list=new ListView(a);list.setDividerHeight(a.d(4));list.setItemsCanFocus(false);list.setDrawSelectorOnTop(true);list.setCacheColorHint(Color.TRANSPARENT);
         StateListDrawable highlight=new StateListDrawable();
-        highlight.addState(new int[]{android.R.attr.state_pressed},a.shape(0x18ffffff,8,a.WHITE));
-        highlight.addState(new int[]{android.R.attr.state_focused},a.shape(0x00ffffff,8,a.WHITE));
-        highlight.addState(new int[]{},a.shape(0x00000000,8,0));list.setSelector(highlight);
+        highlight.addState(new int[]{android.R.attr.state_pressed},a.shape(0x00000000,CajuzVisualTokens.RADIUS_DP,a.visual.focusBorder));
+        highlight.addState(new int[]{android.R.attr.state_focused},a.shape(0x00000000,CajuzVisualTokens.RADIUS_DP,a.visual.focusBorder));
+        highlight.addState(new int[]{},a.shape(0x00000000,CajuzVisualTokens.RADIUS_DP,0));list.setSelector(highlight);
         root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         adapter=new BaseAdapter(){
             public int getCount(){return rows.size();}
@@ -71,7 +70,7 @@ final class ChannelManager {
                 v.setContentDescription(c.name+", "+(h?"oculto":"visível")+(bulk?(selected.contains(key)?", selecionado":", não selecionado"):""));
                 v.setTextColor(h?a.GRAY:a.WHITE);v.setSingleLine(true);v.setEllipsize(TextUtils.TruncateAt.END);
                 v.setPadding(a.d(14),0,a.d(14),0);v.setGravity(Gravity.CENTER_VERTICAL);v.setLayoutParams(new AbsListView.LayoutParams(-1,a.d(54)));
-                v.setBackground(a.shape(bulk&&selected.contains(key)?(a.lightTheme?0xffd3eadb:0xff314439):a.PANEL,8,0));return v;
+                v.setBackground(a.shape(bulk&&selected.contains(key)?(a.visual.selectedPanel):a.PANEL,CajuzVisualTokens.RADIUS_DP,0));return v;
             }
         };
         list.setAdapter(adapter);
@@ -82,7 +81,7 @@ final class ChannelManager {
         });
         list.setOnItemLongClickListener((parent,view,pos,id)->{
             MainActivity.Channel c=rows.get(pos);
-            new AlertDialog.Builder(a).setTitle(c.name).setItems(new String[]{a.isHidden(c)?"Reexibir canal":"Ocultar canal","Seguir regras de país e categoria","Selecionar em lote"},(di,i)->{
+            CajuzDesign.dialog(a).setTitle(c.name).setItems(new String[]{a.isHidden(c)?"Reexibir canal":"Ocultar canal","Seguir regras de país e categoria","Selecionar em lote"},(di,i)->{
                 if(i==0)apply(Collections.singleton(ChannelIdentity.key(c)),a.isHidden(c)?1:0,false);
                 if(i==1)apply(Collections.singleton(ChannelIdentity.key(c)),2,false);
                 if(i==2){bulk=true;selected.add(ChannelIdentity.key(c));refresh(false);}
@@ -118,7 +117,7 @@ final class ChannelManager {
     private int totalVisible,totalHidden;
     private void updateSummary(){summary.setText(bulk?selected.size()+" selecionados · "+rows.size()+" resultados":totalVisible+" visíveis · "+totalHidden+" ocultos");bulkButton.setText(bulk?"Ações ("+selected.size()+")":"Em lote");undoButton.setVisibility(undo==null?View.GONE:View.VISIBLE);}
     private Set<String> ids(){Set<String> out=new HashSet<>();for(MainActivity.Channel c:rows)out.add(ChannelIdentity.key(c));return out;}
-    private void search(){EditText e=new EditText(a);e.setSingleLine(true);e.setText(a.vQuery);e.setHint("Nome ou número");new AlertDialog.Builder(a).setTitle("Buscar canais").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Buscar",(di,i)->{a.vQuery=e.getText().toString().trim();selected.clear();a.show();}).show();}
+    private void search(){EditText e=CajuzDesign.editText(a);e.setSingleLine(true);e.setText(a.vQuery);e.setHint("Nome ou número");CajuzDesign.dialog(a).setTitle("Buscar canais").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Buscar",(di,i)->{a.vQuery=e.getText().toString().trim();selected.clear();a.show();}).show();}
     private void filter(int type){
         Map<String,Set<String>> groups=new TreeMap<>();Set<String> active=new HashSet<>();for(MainActivity.Source s:a.sources)if(s.enabled)active.add(s.id);
         for(MainActivity.Channel c:all)if(active.contains(c.source)){
@@ -127,12 +126,12 @@ final class ChannelManager {
         }
         ArrayList<String> keys=new ArrayList<>(groups.keySet());keys.sort((x,y)->label(type,x).compareToIgnoreCase(label(type,y)));
         ArrayList<String> labels=new ArrayList<>();labels.add("Todos");for(String k:keys)labels.add(label(type,k)+" · "+groups.get(k).size());
-        new AlertDialog.Builder(a).setTitle(type==0?"País":type==1?"Categoria":"Lista ativa").setItems(labels.toArray(new String[0]),(di,i)->{
+        CajuzDesign.dialog(a).setTitle(type==0?"País":type==1?"Categoria":"Lista ativa").setItems(labels.toArray(new String[0]),(di,i)->{
             String k=i==0?"":keys.get(i-1);if(type==0)a.vCountry=k;else if(type==1)a.vGroup=k;else a.vSource=k;selected.clear();a.show();
         }).setNegativeButton("Voltar",null).show();
     }
     private String label(int type,String key){return type==0?a.countryLabel(key):type==1?key:sourceLabel(key);}
-    private void rulesMenu(){new AlertDialog.Builder(a).setTitle("Regras automáticas").setItems(new String[]{"Países","Categorias"},(di,i)->rules(i)).setNegativeButton("Voltar",null).show();}
+    private void rulesMenu(){CajuzDesign.dialog(a).setTitle("Regras automáticas").setItems(new String[]{"Países","Categorias"},(di,i)->rules(i)).setNegativeButton("Voltar",null).show();}
     private void rules(int type){
         Map<String,Set<String>> counts=new TreeMap<>();
         for(MainActivity.Channel c:all){String key=type==0?Visibility.countryKey(c):Visibility.group(c);counts.computeIfAbsent(key,x->new HashSet<>()).add(ChannelIdentity.key(c));}
@@ -141,7 +140,7 @@ final class ChannelManager {
         if(keys.isEmpty()){a.toast("Nenhum grupo disponível");return;}
         String[] labels=new String[keys.size()];boolean[] checked=new boolean[keys.size()];
         for(int i=0;i<keys.size();i++){String k=keys.get(i);labels[i]=label(type,k)+" · "+counts.get(k).size()+" canais";checked[i]=target.contains(k);}
-        AlertDialog dlg=new AlertDialog.Builder(a).setTitle(type==0?"Países ocultos · marque para ocultar":"Categorias ocultas · marque para ocultar")
+        AlertDialog dlg=CajuzDesign.dialog(a).setTitle(type==0?"Países ocultos · marque para ocultar":"Categorias ocultas · marque para ocultar")
             .setMultiChoiceItems(labels,checked,(di,i,v)->checked[i]=v)
             .setNegativeButton("Cancelar",null).setNeutralButton("Todos / nenhum",null)
             .setPositiveButton("Aplicar",(di,i)->{
@@ -149,14 +148,14 @@ final class ChannelManager {
                 if(next.equals(target))return;
                 Set<String> changed=new HashSet<>(target);for(String k:next)if(!changed.add(k))changed.remove(k);
                 Set<String> affected=new HashSet<>();for(String k:changed)affected.addAll(counts.get(k));
-                new AlertDialog.Builder(a).setTitle("Aplicar regras a "+affected.size()+" canais?")
+                CajuzDesign.dialog(a).setTitle("Aplicar regras a "+affected.size()+" canais?")
                 .setMessage("As regras valem também para novos canais. As exceções individuais permanecem.")
                 .setNegativeButton("Cancelar",null).setPositiveButton("Aplicar",(dd,ii)->{Snapshot before=new Snapshot();replace(target,next);persist(before);}).show();
             }).create();
         dlg.setOnShowListener(v->dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(vv->{boolean mark=false;for(boolean x:checked)if(!x)mark=true;for(int i=0;i<checked.length;i++){checked[i]=mark;dlg.getListView().setItemChecked(i,mark);}}));dlg.show();
     }
     private void batchMenu(){
-        new AlertDialog.Builder(a).setTitle("Operações em lote").setItems(new String[]{"Selecionar todos os resultados","Limpar seleção","Ocultar selecionados","Reexibir selecionados","Ocultar todos os resultados","Reexibir todos os resultados","Sair da seleção"},(di,i)->{
+        CajuzDesign.dialog(a).setTitle("Operações em lote").setItems(new String[]{"Selecionar todos os resultados","Limpar seleção","Ocultar selecionados","Reexibir selecionados","Ocultar todos os resultados","Reexibir todos os resultados","Sair da seleção"},(di,i)->{
             if(i==0){selected.addAll(ids());refresh(false);}
             else if(i==1){selected.clear();refresh(false);}
             else if(i==6){back();}
@@ -166,7 +165,7 @@ final class ChannelManager {
     private void apply(Set<String> keys,int action,boolean confirm){
         if(keys.isEmpty()){a.toast("Nenhum canal selecionado");return;}
         Runnable run=()->{Snapshot before=new Snapshot();if(action==2)BulkVisibility.inherit(a.hidden,a.shownChannels,all,keys);else BulkVisibility.apply(a.hidden,a.shownChannels,all,keys,action==0);selected.clear();persist(before);};
-        if(confirm)new AlertDialog.Builder(a).setTitle((action==0?"Ocultar ":"Reexibir ")+keys.size()+" canais?").setMessage("Listas, números e favoritos permanecem. A reexibição cria exceções individuais às regras de país e categoria.").setNegativeButton("Cancelar",null).setPositiveButton("Confirmar",(di,i)->run.run()).show();else run.run();
+        if(confirm)CajuzDesign.dialog(a).setTitle((action==0?"Ocultar ":"Reexibir ")+keys.size()+" canais?").setMessage("Listas, números e favoritos permanecem. A reexibição cria exceções individuais às regras de país e categoria.").setNegativeButton("Cancelar",null).setPositiveButton("Confirmar",(di,i)->run.run()).show();else run.run();
     }
     private void persist(Snapshot before){if(!a.save()){before.restore();refresh(true);return;}undo=before;refresh(true);}
     private void undo(){if(undo==null)return;Snapshot before=new Snapshot();undo.restore();if(!a.save()){before.restore();refresh(true);return;}undo=null;selected.clear();refresh(true);a.toast("Alteração desfeita");}
