@@ -130,6 +130,30 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         anchor="    private static final Map<String, int[]> TILE_STYLE = new HashMap<>();"
         assert anchor in t
         t=t.replace(anchor,anchor+"\n    static int[] cajuzTileStyle(String key) { return TILE_STYLE.get(key); }",1)
+    if p.name=="Recent.java":
+        # Cajuz records recents independently of the shelf order: the shelf keeps
+        # "My order" unless the user picks "Last opened first", but the Recents
+        # folder in the drawer needs every app opened from Cajuz. The file, the
+        # 40-entry cap, the move-to-top dedup and the whole-file rewrite stay
+        # exactly as upstream; only the recording gate is lifted.
+        anchor="    /** The app was just opened (saved in the background, only while the shelf follows it). */"
+        assert anchor in t, "Recent.note doc anchor changed"
+        t=t.replace(anchor,"    /** The app was just opened (saved in the background). Cajuz records every opening; the shelf still follows it only while shelfRecent is on. */",1)
+        anchor='        if (pkg == null || pkg.isEmpty() || !Prefs.shelfRecent()) return;'
+        assert anchor in t, "Recent.note anchor changed"
+        t=t.replace(anchor,'        if (pkg == null || pkg.isEmpty()) return;',1)
+        # Read path for the Recents folder: the recorded packages, newest first.
+        anchor='    /** "My order" again: nothing is kept. */'
+        assert anchor in t, "Recent.keys insertion anchor changed"
+        t=t.replace(anchor,'''    /** Cajuz: the recorded packages, newest first (a copy; empty before the first opening). */
+    static List<String> keys(Context c) {
+        synchronized (Recent.class) {
+            fresh(c.getApplicationContext());
+            return new ArrayList<>(keys);
+        }
+    }
+
+'''+anchor,1)
     if p.name=="Backup.java":
         # Share the original allowlisted snapshot builder with the complete Cajuz backup.
         start=t.index("            JSONObject settings = new JSONObject();")
@@ -141,6 +165,13 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         t=t.replace(anchor,"    static JSONObject snapshot(Context c) throws JSONException {\n"+snapshot+"            return out;\n    }\n\n"+anchor,1)
         t=t.replace("return settings.length() + remote.length();","return out.getJSONObject(\"settings\").length()+ (out.optJSONObject(\"remoteKeys\")==null?0:out.getJSONObject(\"remoteKeys\").length());",1)
     if p.name=="SettingsActivity.java":
+        # Unlink Recentes history from the display-only shelf ordering preference.
+        anchor='if (recent && !Prefs.shelfRecent()) Recent.clear(c);'
+        assert t.count(anchor)==1, "Shelf restore history hook changed"
+        t=t.replace(anchor,'// Cajuz keeps Recentes when restoring shelf order.',1)
+        anchor='if (!on) Recent.clear(getContext());'
+        assert t.count(anchor)==1, "Shelf preference history hook changed"
+        t=t.replace(anchor,'// Cajuz keeps Recentes when changing shelf order.',1)
         # Extend the original Canvas settings view, including keyboard and TalkBack paths.
         def native(a,b):
             global t
@@ -148,14 +179,14 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
             t=t.replace(a,b,1)
         native("PICK_FROM = 9, WATCH_APPS = 10;", "PICK_FROM = 9, WATCH_APPS = 10, CAJUZ_IPTV = 11;")
         native("case MAIN: return 9;", "case MAIN: return 10;\n                case CAJUZ_IPTV: return 10;")
-        native('Ui.tr("Sleep Timer"), Ui.tr("TV Settings")};','Ui.tr("Sleep Timer"), Ui.tr("TV Settings"), "IPTV"};')
-        native('Ui.tr("Remote Buttons"), Ui.tr("Sleep Timer"), Ui.tr("TV Settings")};','Ui.tr("Remote Buttons"), Ui.tr("Sleep Timer"), Ui.tr("TV Settings"), "IPTV"};')
+        native('Ui.tr("Sleep Timer"), Ui.tr("TV Settings")};','Ui.tr("Sleep Timer"), Ui.tr("TV Settings"), "Canais e listas"};')
+        native('Ui.tr("Remote Buttons"), Ui.tr("Sleep Timer"), Ui.tr("TV Settings")};','Ui.tr("Remote Buttons"), Ui.tr("Sleep Timer"), Ui.tr("TV Settings"), "Canais e listas"};')
         native('String[] values = {working ? "" : mode, Ui.tr("Preview"), "", "", "", "", "", "", ""};','String[] values = {working ? "" : mode, Ui.tr("Preview"), "", "", "", "", "", "", "", ""};')
         native('if (screen == MAIN) {','if (screen == MAIN || screen == CAJUZ_IPTV) {')
         native('case HOME_CHOICE: {','case CAJUZ_IPTV: return iptvLabels()[row]+", "+iptvValues()[row];\n                case HOME_CHOICE: {')
         native('if (screen == MAIN) drawMain(c, seconds);','if (screen == CAJUZ_IPTV) drawIptv(c); else if (screen == MAIN) drawMain(c, seconds);')
         native('        private void drawMain(Canvas c, float seconds) {','''        private String[] iptvLabels() {
-            return new String[]{"Listas IPTV","Gerenciar canais","Favoritos","Guia de programação","Som na Home","Trocar fonte ao falhar","Proporção da imagem","Atualização EPG","Configurar pelo celular","Backup IPTV"};
+            return new String[]{"Listas","Visibilidade","Favoritos","Guia (EPG)","Som na Home","Trocar fonte ao falhar","Proporção da imagem","Atualização EPG","Configurar pelo celular","Backup IPTV"};
         }
 
         private String[] iptvValues() {
@@ -165,7 +196,7 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
 
         private void drawIptv(Canvas c) {
             String[] labels=iptvLabels(),values=iptvValues();
-            c.drawText("IPTV",LIST_X*k+30*k,(MAIN_TOP-22)*k,header);
+            c.drawText("Canais e listas",LIST_X*k+30*k,(MAIN_TOP-22)*k,header);
             for(int i=0;i<labels.length;i++){
                 float y=(MAIN_TOP+i*(ROW_H+MAIN_GAP))*k;
                 rowRect.set(LIST_X*k,y,LIST_R*k,y+ROW_H*k);
@@ -192,7 +223,7 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
             else if(focus==7){String v=CajuzPrefs.get(c,"epgHours","6");CajuzPrefs.set(c,"epgHours",v.equals("3")?"6":v.equals("6")?"12":v.equals("12")?"24":"3");}
             else {
                 if(focus==8){activity.openCajuzPhone();return;}
-                String[] tabs={"Listas","Visibilidade","Favoritos","Guia","","","","","","Backup"};
+                String[] tabs={"Listas","Visibilidade","Favoritos","GuiaConfig","","","","","","Backup"};
                 activity.startActivity(new Intent(activity,MainActivity.class).putExtra("cajuz_tab",tabs[focus]).putExtra("from_settings",true));
             }
             invalidate();spoken.focusMoved();

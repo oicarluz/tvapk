@@ -41,13 +41,24 @@ public class MainActivity extends Activity {
   boolean groupOpen=false;
   String targetEpg="";
   boolean busy=false;
+  IptvListsScreen iptvLists;
+  IptvGuideScreen iptvGuide;
+  final BackupReview<BackupStore.Data> backupReview=new BackupReview<>();
+  final EnumMap<BackupReview.Focus,TextView> backupButtons=new EnumMap<>(BackupReview.Focus.class);
+  String backupStatus="";
+  boolean backupFocusPending;
+  final HashSet<String> guideUpdates=new HashSet<>();
+  boolean guideGridFromSettings=false;
+  String activatingSourceId;
   final Handler handler=new Handler(Looper.getMainLooper());
   static class Channel { String name="", id="", group="", logo="", url="", source="", country=""; int number=0; String key(){return source+"|"+(id.isEmpty()?name+"|"+url:id);} String stableKey(){return id.isEmpty()?source+"|name:"+name.trim().toLowerCase(Locale.ROOT)+"|"+group.trim().toLowerCase(Locale.ROOT):key();} }
   static class Source {boolean enabled=true; String id,name,url="",epg=""; ArrayList<Channel> channels=new ArrayList<>();}
   static class Programme {String title,desc; long start,end;}
   static class Parsed {ArrayList<Channel> channels=new ArrayList<>();String epg="";}
   int d(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
-  @Override public void onCreate(Bundle b){super.onCreate(b); Ui.init(this); applyNativeTheme(); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); load(); seedDefaults(); seedRequestedLists(); migrateIdentity(); ensureChannelNumbers(); String requested=getIntent().getStringExtra("cajuz_tab");if(requested!=null)tab=requested;if(tab.equals("Buscar")){openSearchHome();return;}if(tab.equals("Início"))tab="Ao vivo";if(tab.equals("Visibilidade")||tab.equals("Ocultos")){resetVisibility(tab.equals("Ocultos")?"Ocultos":"Todos");vOnlyFavorites=getIntent().getBooleanExtra("bulk_favorites",false);vActiveOnly=vOnlyFavorites;}show(); String requestedChannel=getIntent().getStringExtra("cajuz_channel");if(requestedChannel!=null){outer:for(Source source:sources)if(source.enabled)for(Channel c:source.channels)if((requestedChannel.equals(c.key())||requestedChannel.equals(ChannelIdentity.key(c)))&&!isHidden(c)){play(c);break outer;}} if(handlePhoneRequest()||tab.equals("Backup")||tab.equals("Visibilidade")||tab.equals("Ocultos"))return; refreshAllEpg(false); for(Source source:sources){if(source.enabled && source.channels.isEmpty() && http(source.url)){importList(source.url,null,source);break;}}}
+  @Override public void onCreate(Bundle b){super.onCreate(b); Ui.init(this); applyNativeTheme(); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    if("Backup".equals(getIntent().getStringExtra("cajuz_tab"))){tab="Backup";show();return;}
+    load(); seedDefaults(); seedRequestedLists(); migrateIdentity(); ensureChannelNumbers(); String requested=getIntent().getStringExtra("cajuz_tab");if(requested!=null)tab=requested;if(tab.equals("Buscar")){openSearchHome();return;}if(tab.equals("Início"))tab="Ao vivo";if(tab.equals("Visibilidade")||tab.equals("Ocultos")){resetVisibility(tab.equals("Ocultos")?"Ocultos":"Todos");vOnlyFavorites=getIntent().getBooleanExtra("bulk_favorites",false);vActiveOnly=vOnlyFavorites;}show(); String requestedChannel=getIntent().getStringExtra("cajuz_channel");if(requestedChannel!=null){outer:for(Source source:sources)if(source.enabled)for(Channel c:source.channels)if((requestedChannel.equals(c.key())||requestedChannel.equals(ChannelIdentity.key(c)))&&!isHidden(c)){play(c);break outer;}} if(handlePhoneRequest()||tab.equals("Visibilidade")||tab.equals("Ocultos")||tab.equals("GuiaConfig"))return; refreshAllEpg(false); for(Source source:sources){if(source.enabled && source.channels.isEmpty() && http(source.url)){importList(source.url,null,source);break;}}}
   boolean handlePhoneRequest(){
     Intent i=getIntent();String action=i.getStringExtra("phone_action");if(action==null)return false;i.removeExtra("phone_action");
     String value=i.getStringExtra("phone_value"),id=i.getStringExtra("phone_id"),mode=i.getStringExtra("phone_mode");
@@ -68,6 +79,16 @@ public class MainActivity extends Activity {
   void note(String s){TextView t=text(s,14,GRAY);t.setPadding(0,0,0,d(12));add(content,t,-1,-2);}
   void show(){
     applyNativeTheme();groupOpen=false;
+    if(tab.equals("GuiaConfig")){
+      channelManager=null;
+      if(iptvGuide==null)iptvGuide=new IptvGuideScreen(this);
+      iptvGuide.render();return;
+    }
+    if(tab.equals("Listas")){
+      channelManager=null;
+      if(iptvLists==null)iptvLists=new IptvListsScreen(this);
+      iptvLists.render();return;
+    }
     root=column();root.setGravity(Gravity.TOP);root.setBackgroundColor(BG);setContentView(root);
     root.setPadding(d(24),d(14),d(24),d(10));
     LinearLayout header=row();header.setGravity(Gravity.CENTER_VERTICAL);
@@ -75,7 +96,7 @@ public class MainActivity extends Activity {
     add(header,button("‹ Voltar",this::onBackPressed),110,44);
     boolean admin=getIntent().getBooleanExtra("from_settings",false)||tab.equals("Listas")||tab.equals("Visibilidade")||tab.equals("Ocultos")||tab.equals("Backup");
     if(admin){
-      TextView section=text("IPTV",20,GRAY);section.setTypeface(null,Typeface.BOLD);add(header,section,-2,44);
+      TextView section=text(tab.equals("Backup")?"Configurações":"IPTV",20,GRAY);section.setTypeface(null,Typeface.BOLD);add(header,section,-2,44);
     }else{
       for(String n:new String[]{"Ao vivo","Favoritos","Guia","Buscar"}){
         TextView item=button(n,()->{if(n.equals("Buscar")){openSearchHome();return;}selected.clear();tab=n;query="";listFilter="";categoryPage=0;show();});
@@ -83,13 +104,12 @@ public class MainActivity extends Activity {
         weighted(header,item);
       }
     }
-    if(!getIntent().getBooleanExtra("from_settings",false)){
+    if(!tab.equals("Backup")&&!getIntent().getBooleanExtra("from_settings",false)){
       add(header,button("Configurações",()->{startActivity(new Intent(this,SettingsActivity.class).putExtra(SettingsActivity.EXTRA_SETTINGS,true));finish();}),150,44);
     }
     scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);
     bulkBar=null;if(tab.equals("Visibilidade")||tab.equals("Ocultos")){bulkBar=column();bulkBar.setPadding(0,d(4),0,0);bulkBar.setBackgroundColor(BG);root.addView(bulkBar,new LinearLayout.LayoutParams(-1,-2));}
     root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));content=column();content.setPadding(d(4),d(4),d(4),d(16));scroll.addView(content);
-    if(tab.equals("Listas")){lists();return;}
     if(tab.equals("Backup")){backupPage();return;}
     if(tab.equals("Guia")){epgPage();return;}
     if(tab.equals("Visibilidade")||tab.equals("Ocultos")){visibility();return;}
@@ -194,46 +214,189 @@ public class MainActivity extends Activity {
       if(!has){TextView empty=button("Sem programação · associar canal",()->mapEpg(c));timeline.addView(empty,new FrameLayout.LayoutParams(d(360),-1));}
     }
     if(list.isEmpty())note("Nenhum canal visível nas listas ativas.");
-    add(content,button("Configurar fontes EPG",()->{tab="Listas";show();}),-1,42);
+    add(content,button("Configurar fontes EPG",()->{tab="GuiaConfig";guideGridFromSettings=false;show();}),-1,42);
   }
   void mapEpg(Channel c){ArrayList<String> ids=new ArrayList<>();for(String key:guide.keySet()){if(key.startsWith(c.source+"|")||key.startsWith(EpgStore.SHARED+"|")||key.startsWith(EpgStore.BR+"|")){String id=key.substring(key.indexOf('|')+1);if(!ids.contains(id))ids.add(id);}}
     Collections.sort(ids);EditText search=CajuzDesign.editText(this);search.setSingleLine(true);search.setText(EpgStore.mapped(this,c));search.setHint("ID XMLTV");CajuzDesign.dialog(this).setTitle("Associar EPG · "+c.name).setView(search).setNeutralButton("Buscar IDs",(di,i)->ask("Buscar identificador XMLTV",c.name,q->{ArrayList<String> matches=new ArrayList<>();for(String id:ids)if(id.toLowerCase(Locale.ROOT).contains(q.toLowerCase(Locale.ROOT)))matches.add(id);if(matches.isEmpty()){toast("Nenhum identificador encontrado");return;}if(matches.size()>100)matches.subList(100,matches.size()).clear();choose("Identificador XMLTV",matches,id->{EpgStore.map(this,c,id);show();});})).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",(di,i)->{EpgStore.map(this,c,search.getText().toString().trim());show();}).show();
   }
+  TextView backupAction(BackupReview.Focus focus,String label,Runnable run){
+    TextView button=button(label,run);
+    button.setId(View.generateViewId());backupButtons.put(focus,button);
+    add(content,button,-1,52);
+    return button;
+  }
+  void restoreBackupFocus(){
+    backupFocusPending=true;
+    TextView target=backupButtons.get(backupReview.focus());
+    if(target!=null)target.post(()->{
+      if(backupFocusPending&&hasWindowFocus()&&target==backupButtons.get(backupReview.focus())
+           &&target.isAttachedToWindow()&&target.requestFocus())backupFocusPending=false;
+    });
+  }
+  boolean backFromBackup(){
+    if(busy){toast("Aguarde a operação de backup");return true;}
+    if(!backupReview.back())return false;
+    backupPage();return true;
+  }
   void backupPage(){
+    content.removeAllViews();backupButtons.clear();
     title("Backup e restauração");
-    note("Listas IPTV, canais, favoritos, regras e exceções, numeração, reprodução, tema, apps fixados e preferências compatíveis do launcher. Não inclui cache EPG nem chaves de serviços de streaming.");
-    add(content,button("Exportar backup",()->CajuzDesign.dialog(this).setTitle("Exportar arquivo de backup?").setMessage("O arquivo não é criptografado. URLs de IPTV e EPG podem conter credenciais. Guarde em local privado.").setNegativeButton("Cancelar",null).setPositiveButton("Exportar",(d,i)->chooseBackupFile(true)).show()),-1,52);
-    add(content,button("Restaurar backup",()->chooseBackupFile(false)),-1,52);
-    note("A restauração completa substitui a biblioteca e as preferências incluídas no arquivo. Backups antigos sem launcher preservam as configurações nativas. Exporte uma cópia antes. Não desinstale o app se ainda não tiver conferido seu backup.");
+    BackupStore.Data ready=backupReview.inspected();
+    if(ready==null){
+      note("Guarde ou confira uma cópia dos dados do Cajuz TV. Conferir um arquivo não altera seus dados.");
+      backupAction(BackupReview.Focus.CHECK,"Conferir arquivo",()->chooseBackupFile(false));
+      backupAction(BackupReview.Focus.EXPORT,"Exportar backup",this::confirmBackupExport);
+      long stamp=getSharedPreferences("cajuz_backup_ui",MODE_PRIVATE).getLong("last_export",0);
+      if(stamp>0)note("Última exportação nesta TV: "+java.text.DateFormat.getDateTimeInstance().format(new Date(stamp))+". Confira o arquivo antes de depender dessa cópia.");
+      if(!backupStatus.isEmpty())note(backupStatus);
+      note("A cópia pode conter credenciais nos links de IPTV e EPG. Guarde-a em local privado. Não inclui o cache do guia nem chaves dos serviços de streaming.");
+    }else{
+      BackupReview.Scope scope=BackupReview.Scope.from(ready.nativeOnly,ready.nativeSettings!=null);
+      note("Arquivo compatível · "+scope.label);
+      if(!ready.nativeOnly)note(ready.countSources+" "+(ready.countSources==1?"lista":"listas")+" · "
+        +ready.countChannels+" "+(ready.countChannels==1?"entrada de canal":"entradas de canais"));
+      note(scope.effect);
+      if(backupReview.page()==BackupReview.Page.REVIEW){
+        note("Nenhum dado foi alterado.");
+        backupAction(BackupReview.Focus.CLOSE,"Fechar conferência",this::backFromBackup);
+        backupAction(BackupReview.Focus.RESTORE,"Restaurar deste arquivo",()->{
+          backupReview.requestRestore();backupPage();
+        });
+      }else{
+        note("Quer substituir os dados indicados acima? Se ainda não guardou uma cópia dos dados atuais, volte e exporte primeiro.");
+        TextView keep=backupAction(BackupReview.Focus.KEEP,"Manter dados atuais",this::backFromBackup);
+        TextView replace=backupAction(BackupReview.Focus.REPLACE,"Substituir dados e restaurar",()->{
+          BackupStore.Data confirmed=backupReview.confirm();
+          if(confirmed!=null)applyBackup(confirmed);
+        });
+        keep.setNextFocusDownId(replace.getId());replace.setNextFocusUpId(keep.getId());
+      }
+    }
+    restoreBackupFocus();
+  }
+  void confirmBackupExport(){
+    backupReview.picker(true);
+    AlertDialog dialog=CajuzDesign.dialog(this).setTitle("Exportar arquivo de backup?")
+      .setMessage("O arquivo não é criptografado e pode conter credenciais. Escolha um local privado.")
+      .setNegativeButton("Cancelar",null).setPositiveButton("Exportar",(d,i)->chooseBackupFile(true)).show();
+    dialog.setOnDismissListener(d->restoreBackupFocus());
+    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
   }
   void chooseBackupFile(boolean export){
     if(busy){toast("Aguarde a operação atual");return;}
-    try{Intent i=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(export?"application/gzip":"*/*");if(export)i.putExtra(Intent.EXTRA_TITLE,"Cajuz-TV-"+new SimpleDateFormat("yyyy-MM-dd-HHmm",Locale.US).format(new Date())+".cajuz.gz");startActivityForResult(i,export?EXPORT_BACKUP:IMPORT_BACKUP);}catch(ActivityNotFoundException e){toast("Esta TV não possui seletor de arquivos compatível.");}
+    backupReview.picker(export);
+    try{Intent i=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(export?"application/gzip":"*/*");if(export)i.putExtra(Intent.EXTRA_TITLE,"Cajuz-TV-"+new SimpleDateFormat("yyyy-MM-dd-HHmm",Locale.US).format(new Date())+".cajuz.gz");startActivityForResult(i,export?EXPORT_BACKUP:IMPORT_BACKUP);}catch(ActivityNotFoundException e){toast("Esta TV não possui seletor de arquivos compatível.");restoreBackupFocus();}
   }
   ProgressDialog backupProgress(String message){ProgressDialog p=new ProgressDialog(this);p.setMessage(message);p.setCancelable(false);p.show();return p;}
-  void exportBackup(Uri u){
+  void exportBackup(Uri uri){
     if(busy)return;busy=true;ProgressDialog progress=backupProgress("Exportando backup…");
-    io.execute(()->{boolean ok=false;try(OutputStream out=getContentResolver().openOutputStream(u,"wt")){if(out==null)throw new IOException("Arquivo indisponível");BackupStore.exportTo(this,out);ok=true;}catch(Exception ignored){}final boolean success=ok;runOnUiThread(()->{busy=false;if(isDestroyed()||isFinishing())return;progress.dismiss();toast(success?"Backup exportado":"Falha ao exportar. Não utilize o arquivo incompleto.");});});
+    io.execute(()->{
+      boolean written=false;
+      try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+        if(out==null)throw new IOException("Arquivo indisponível");
+        BackupStore.exportTo(this,out);
+        written=true;
+      }catch(Exception ignored){written=false;}
+      final boolean success=written;
+      if(success)getSharedPreferences("cajuz_backup_ui",MODE_PRIVATE).edit().putLong("last_export",System.currentTimeMillis()).apply();
+      runOnUiThread(()->{
+        busy=false;if(isDestroyed()||isFinishing())return;progress.dismiss();
+        backupStatus=success?"Arquivo exportado. Para verificar, escolha Conferir arquivo."
+          :"Falha ao exportar. Não utilize o arquivo incompleto.";
+        backupPage();
+      });
+    });
   }
-  void importBackup(Uri u){
-    if(busy)return;busy=true;ProgressDialog progress=backupProgress("Validando backup…");
-    io.execute(()->{BackupStore.Data data=null;try(InputStream in=getContentResolver().openInputStream(u)){data=BackupStore.read(in);}catch(Exception ignored){}final BackupStore.Data ready=data;runOnUiThread(()->{busy=false;if(isDestroyed()||isFinishing())return;progress.dismiss();if(ready==null){toast("Backup inválido, incompatível ou muito grande. Nenhuma alteração aplicada.");return;}
-      CajuzDesign.dialog(this).setTitle("Substituir os dados atuais?").setMessage(ready.nativeOnly?"Este arquivo contém apenas configurações do Free My TV. As listas IPTV serão preservadas.":ready.countSources+" listas · "+ready.countChannels+" entradas\n\n"+(ready.nativeSettings==null?"Configurações IPTV serão substituídas; o launcher será preservado.":"Configurações IPTV e preferências compatíveis do launcher serão substituídas.")+"\n\nConfirme após guardar seu backup atual.").setNegativeButton("Cancelar",null).setPositiveButton("Restaurar",(d,i)->applyBackup(ready)).show();
-    });});
+  void inspectBackup(Uri uri){
+    if(busy)return;busy=true;ProgressDialog progress=backupProgress("Conferindo arquivo…");
+    io.execute(()->{
+      BackupStore.Data data=null;
+      try(InputStream in=getContentResolver().openInputStream(uri)){data=BackupStore.read(in);}
+      catch(Exception ignored){}
+      final BackupStore.Data ready=data;
+      runOnUiThread(()->{
+        busy=false;if(isDestroyed()||isFinishing())return;progress.dismiss();
+        backupStatus=ready==null?"Não foi possível conferir o arquivo. Ele pode estar incompleto, ser incompatível ou grande demais. Nenhuma alteração aplicada.":"";
+        if(ready!=null)backupReview.inspected(ready);
+        backupPage();
+      });
+    });
   }
   void applyBackup(BackupStore.Data data){
     if(busy)return;busy=true;ProgressDialog progress=backupProgress("Restaurando backup…");
-    io.execute(()->{boolean ok=false;try{BackupStore.restore(this,data);ok=true;}catch(Exception ignored){}final boolean success=ok;runOnUiThread(()->{busy=false;if(isDestroyed()||isFinishing())return;progress.dismiss();if(!success){toast("Falha na restauração. Confira os dados antes de continuar.");return;}
-      // End this activity rather than letting a stale in-memory library overwrite the restored file.
-      toast(data.nativeOnly?"Configurações do launcher restauradas.":"Backup restaurado. Abra o IPTV novamente para atualizar os guias.");finish();
-    });});
+    io.execute(()->{
+      boolean restored=false;try{BackupStore.restore(this,data);restored=true;}catch(Exception ignored){}
+      final boolean success=restored;
+      runOnUiThread(()->{
+        busy=false;if(isDestroyed()||isFinishing())return;progress.dismiss();
+        if(!success){
+          backupStatus="Falha na restauração. Confira seus dados antes de tentar de novo.";
+          backupPage();return;
+        }
+        // Don't leave the old library loaded after restoring.
+        toast(data.nativeOnly?"Configurações do launcher restauradas.":"Backup restaurado. Abra o IPTV novamente para atualizar os guias.");finish();
+      });
+    });
   }
-  void lists(){title("Minhas listas");note("M3U / M3U8 • XMLTV • dados armazenados no dispositivo");
-    add(content,button("Fonte EPG compartilhada",()->{EditText e=CajuzDesign.editText(this);e.setSingleLine(true);e.setText(EpgStore.url(this,EpgStore.SHARED));e.setHint("https://…/guide.xml.gz");CajuzDesign.dialog(this).setTitle("EPG compartilhado (XMLTV ou GZ)").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",(di,i)->{String u=e.getText().toString().trim();if(!u.isEmpty()&&!http(u)){toast("URL inválida");return;}EpgStore.setUrl(this,EpgStore.SHARED,u);guide.keySet().removeIf(k->k.startsWith(EpgStore.SHARED+"|"));new File(getFilesDir(),"epg-"+EpgStore.SHARED).delete();if(!u.isEmpty())loadGuide(EpgStore.SHARED,u,null,true);show();}).show();}),-1,45);
-    LinearLayout r=row();add(content,r,-1,-2);add(r,button("+ Link M3U",()->ask("Adicionar lista por link","https://…",u->importList(u,null,null))),-2,48);add(r,button("+ Arquivo M3U",()->pick(PICK_M3U)), -2,48);add(r,button("Atualizar EPG",()->refreshAllEpg(true)),-2,48);
-    for(Source s:sources){LinearLayout item=column();item.setPadding(d(14),d(12),d(14),d(8));item.setBackground(shape(PANEL,12,0));add(content,item,-1,-2);TextView name=text(s.name+"  •  "+s.channels.size()+" canais  •  "+(s.enabled?"Ativa":"Desativada"),20,WHITE);name.setTypeface(null,Typeface.BOLD);add(item,name,-1,38);add(item,text(s.epg.isEmpty()?"EPG não configurado":"EPG configurado",14,GRAY),-1,30);HorizontalScrollView actionScroll=new HorizontalScrollView(this);actionScroll.setHorizontalScrollBarEnabled(false);LinearLayout actions=row();actionScroll.addView(actions);add(item,actionScroll,-1,-2);add(actions,button(s.enabled?"Desativar":"Ativar",()->{s.enabled=!s.enabled;save();show();if(s.enabled&&s.channels.isEmpty()&&http(s.url))importList(s.url,null,s);else if(s.enabled)refreshEpg(s,false);}),-2,44);add(actions,button("Renomear",()->ask("Nome da lista",s.name,v->{s.name=v;save();show();})),-2,44);add(actions,button("EPG link",()->ask("URL do XMLTV",s.epg,u->{if(!http(u)){toast("URL inválida");return;}s.epg=u;save();refreshEpg(s,true);})),-2,44);add(actions,button("EPG arquivo",()->{targetEpg=s.id;pick(PICK_EPG);}),-2,44);
-      if(!s.url.isEmpty())add(actions,button("Editar URL",()->ask("URL M3U",s.url,u->{if(!http(u)){toast("URL inválida");return;}importList(u,null,s);})), -2,44);if(!s.url.isEmpty())add(actions,button("Atualizar",()->importList(s.url,null,s)),-2,44);add(actions,button("Remover",()->CajuzDesign.dialog(this).setTitle("Remover "+s.name+"?").setNegativeButton("Cancelar",null).setPositiveButton("Remover",(di,i)->{sources.remove(s);hidden.removeIf(k->k.startsWith(s.id+"|"));favorites.removeIf(k->k.startsWith(s.id+"|"));guide.keySet().removeIf(k->k.startsWith(s.id+"|"));new File(getFilesDir(),"epg-"+s.id).delete();save();show();}).show()),-2,44);
-    }
+  void openProgrammesFromGuide(){
+    tab="Guia";guideGridFromSettings=true;show();refreshAllEpg(false);
+  }
+  boolean sharedEpgConfigured(){return !EpgStore.url(this,EpgStore.SHARED).isEmpty();}
+  void editSharedEpg(){
+    if(busy||guideUpdates.contains(EpgStore.SHARED)){toast("Aguarde a operação em andamento");return;}
+    EditText e=CajuzDesign.editText(this);e.setSingleLine(true);
+    e.setText(EpgStore.url(this,EpgStore.SHARED));e.setHint("https://…/guide.xml.gz");
+    CajuzDesign.dialog(this).setTitle("EPG compartilhado (XMLTV ou GZ)").setView(e).setNegativeButton("Cancelar",null)
+      .setPositiveButton("Salvar",(dialog,which)->{
+        String url=e.getText().toString().trim();
+        if(!url.isEmpty()&&!http(url)){toast("URL inválida");return;}
+        EpgStore.setUrl(this,EpgStore.SHARED,url);
+        if(!url.isEmpty()){
+          // The current data remain available until the new source succeeds.
+          loadGuide(EpgStore.SHARED,url,null,true);
+        }else{
+          guide.keySet().removeIf(k->k.startsWith(EpgStore.SHARED+"|"));
+          EpgStore.file(this,EpgStore.SHARED).delete();
+          EpgStore.invalidate();
+        }
+        show();
+      }).show().setOnDismissListener(dialog->restoreIptvListFocus());
+  }
+  boolean setListEnabled(Source s,boolean enabled){
+    if(busy){toast("Aguarde a importação");return false;}
+    if(!sources.contains(s))return false;
+    boolean old=s.enabled;if(old==enabled)return true;
+    if(enabled&&s.channels.isEmpty()&&http(s.url)){importList(s.url,null,s,true);return false;}
+    s.enabled=enabled;
+    if(!save()){s.enabled=old;return false;}
+    if(enabled)refreshEpg(s,false);
+    toast(enabled?"Lista ativada":"Lista desativada");
+    return true;
+  }
+  boolean renameList(Source s,String name){
+    if(busy){toast("Aguarde a importação");return false;}
+    if(!sources.contains(s))return false;
+    String before=s.name;s.name=name;
+    if(!save()){s.name=before;return false;}
+    return true;
+  }
+  boolean setListEpg(Source s,String url){
+    if(busy||guideUpdates.contains(s.id)){toast("Aguarde a operação em andamento");return false;}
+    if(!sources.contains(s)||!http(url)){toast("URL inválida");return false;}
+    String before=s.epg;s.epg=url;
+    if(!save()){s.epg=before;return false;}
+    refreshEpg(s,true);
+    return true;
+  }
+  boolean removeList(Source s){
+    if(busy){toast("Aguarde a importação");return false;}
+    int i=sources.indexOf(s);if(i<0)return false;
+    HashSet<String> oldHidden=new HashSet<>(hidden),oldFavorites=new HashSet<>(favorites);
+    sources.remove(i);hidden.removeIf(k->k.startsWith(s.id+"|"));favorites.removeIf(k->k.startsWith(s.id+"|"));
+    if(!save()){sources.add(i,s);hidden.clear();hidden.addAll(oldHidden);favorites.clear();favorites.addAll(oldFavorites);return false;}
+    guide.keySet().removeIf(k->k.startsWith(s.id+"|"));
+    new File(getFilesDir(),"epg-"+s.id).delete();
+    return true;
   }
 
   boolean isHidden(Channel c){return Visibility.hidden(c,hidden,hiddenGroups,hiddenCountries,shownChannels);}
@@ -256,15 +419,68 @@ public class MainActivity extends Activity {
   }
   interface Got{void value(String s);}
 
-  void ask(String title,String value,Got got){EditText e=CajuzDesign.editText(this);e.setSingleLine(true);if(value.startsWith("https://…"))e.setHint(value);else e.setText(value);CajuzDesign.dialog(this).setTitle(title).setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",(di,i)->{String v=e.getText().toString().trim();if(!v.isEmpty())got.value(v);}).show();}
+  void restoreIptvListFocus(){
+    if(isFinishing()||isDestroyed())return;
+    if(tab.equals("Listas")&&iptvLists!=null)iptvLists.restoreFocus();
+    if(tab.equals("GuiaConfig")&&iptvGuide!=null)iptvGuide.restoreFocus();
+  }
+  void ask(String title,String value,Got got){
+    EditText e=CajuzDesign.editText(this);e.setSingleLine(true);
+    if(value.startsWith("https://…"))e.setHint(value);else e.setText(value);
+    CajuzDesign.dialog(this).setTitle(title).setView(e).setNegativeButton("Cancelar",null)
+      .setPositiveButton("Salvar",(di,i)->{String v=e.getText().toString().trim();if(!v.isEmpty())got.value(v);})
+      .show().setOnDismissListener(di->restoreIptvListFocus());
+  }
   void pick(int code){try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,code);}catch(ActivityNotFoundException e){toast("Esta TV não possui seletor de arquivos. Use a opção por link.");}}
-  @Override protected void onActivityResult(int r,int code,Intent data){super.onActivityResult(r,code,data);if(code!=RESULT_OK||data==null||data.getData()==null)return;Uri u=data.getData();if(r==EXPORT_BACKUP){exportBackup(u);return;}if(r==IMPORT_BACKUP){importBackup(u);return;}if(r==PICK_M3U)importList("",u,null);if(r==PICK_EPG){for(Source s:sources)if(s.id.equals(targetEpg)){readEpg(s,u,true);break;}}}
+  @Override protected void onActivityResult(int r,int code,Intent data){super.onActivityResult(r,code,data);if(r==PICK_M3U||r==PICK_EPG)restoreIptvListFocus();if(r==EXPORT_BACKUP||r==IMPORT_BACKUP){backupReview.picker(r==EXPORT_BACKUP);restoreBackupFocus();}if(code!=RESULT_OK||data==null||data.getData()==null)return;Uri u=data.getData();if(r==EXPORT_BACKUP){exportBackup(u);return;}if(r==IMPORT_BACKUP){inspectBackup(u);return;}if(r==PICK_M3U)importList("",u,null);if(r==PICK_EPG){for(Source s:sources)if(s.id.equals(targetEpg)){readEpg(s,u,true);break;}}}
   void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
   static boolean http(String s){return s!=null&&(s.startsWith("http://")||s.startsWith("https://"));}
   InputStream open(String url)throws IOException{if(!http(url))throw new IOException("URL inválida");URLConnection c=new URL(url).openConnection();c.setConnectTimeout(15000);c.setReadTimeout(25000);c.setRequestProperty("User-Agent","CajuzTV/0.1");return c.getInputStream();}
   static byte[] readBytes(InputStream in,int max)throws IOException{ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(b.size()+n>max)throw new IOException("Arquivo excede o limite");b.write(buf,0,n);}return b.toByteArray();}
   static InputStream gzip(InputStream i)throws IOException{PushbackInputStream p=new PushbackInputStream(i,2);byte[] a=new byte[2];int n=p.read(a);if(n>0)p.unread(a,0,n);return n==2&&(a[0]&255)==31&&(a[1]&255)==139?new GZIPInputStream(p):p;}
-  void importList(String url,Uri file,Source old){if(busy){toast("Uma importação está em andamento");return;}if(file==null&&!http(url)){toast("Use um link HTTP ou HTTPS");return;}busy=true;toast("Importando lista…");io.execute(()->{try(InputStream raw=file!=null?getContentResolver().openInputStream(file):open(url);InputStream in=gzip(raw)){String id=old==null?UUID.randomUUID().toString():old.id;Parsed p=parseReader(new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8),32768),id,url);if(p.channels.isEmpty())throw new IOException("Nenhum canal M3U válido");runOnUiThread(()->{busy=false;if(isFinishing()||isDestroyed()||(old!=null&&!sources.contains(old)))return;Source s=old==null?new Source():old;if(old==null){s.id=id;s.name="Lista "+(sources.size()+1);sources.add(s);}if(old!=null){migrateIdentity();}s.url=url;s.channels=p.channels;ensureChannelNumbers();if(s.epg.isEmpty())s.epg=p.epg;save();tab="Listas";show();toast(p.channels.size()+" canais importados");if(!s.epg.isEmpty())refreshEpg(s,false);});}catch(Exception e){runOnUiThread(()->{busy=false;toast("Não foi possível importar a lista. Verifique o endereço ou arquivo.");});}});}
+  void importList(String url,Uri file,Source old){importList(url,file,old,false);}
+  void importList(String url,Uri file,Source old,boolean activateOnSuccess){
+    if(busy){toast("Uma importação está em andamento");return;}
+    if(file==null&&!http(url)){toast("Use um link HTTP ou HTTPS");restoreIptvListFocus();return;}
+    busy=true;
+    if(activateOnSuccess&&old!=null){activatingSourceId=old.id;show();}
+    toast("Importando lista…");
+    io.execute(()->{
+      try(InputStream raw=file!=null?getContentResolver().openInputStream(file):open(url);InputStream in=gzip(raw)){
+        String id=old==null?UUID.randomUUID().toString():old.id;
+        Parsed p=parseReader(new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8),32768),id,url);
+        if(p.channels.isEmpty())throw new IOException("Nenhum canal M3U válido");
+        runOnUiThread(()->{
+          busy=false;activatingSourceId=null;
+          if(isFinishing()||isDestroyed()||(old!=null&&!sources.contains(old)))return;
+          Source s=old==null?new Source():old;
+          if(old==null){s.id=id;s.name="Lista "+(sources.size()+1);sources.add(s);}else migrateIdentity();
+          String beforeUrl=s.url,beforeEpg=s.epg;
+          ArrayList<Channel> beforeChannels=s.channels;
+          boolean beforeEnabled=s.enabled;
+          s.url=url;s.channels=p.channels;ensureChannelNumbers();
+          if(s.epg.isEmpty())s.epg=p.epg;
+          if(activateOnSuccess)s.enabled=true;
+          if(!save()){
+            if(old==null)sources.remove(s);
+            else{s.url=beforeUrl;s.epg=beforeEpg;s.channels=beforeChannels;s.enabled=beforeEnabled;}
+            if(tab.equals("Listas"))show();return;
+          }
+          tab="Listas";if(old==null&&iptvLists!=null)iptvLists.imported(s.id);
+          show();toast(p.channels.size()+" canais importados");
+          if(!s.epg.isEmpty())refreshEpg(s,false);
+        });
+      }catch(Exception e){
+        runOnUiThread(()->{
+          busy=false;activatingSourceId=null;
+          if(isFinishing()||isDestroyed())return;
+          if(activateOnSuccess&&tab.equals("Listas"))show();
+          toast(activateOnSuccess?"A lista não foi ativada. Confira o link ou tente de novo.":"Não foi possível importar a lista. Verifique o endereço ou arquivo.");
+          restoreIptvListFocus();
+        });
+      }
+    });
+  }
   static String attr(String s,String name){Matcher m=Pattern.compile("(?:^|\\s)"+Pattern.quote(name)+"\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s,]+))",Pattern.CASE_INSENSITIVE).matcher(s);if(!m.find())return "";return m.group(1)!=null?m.group(1):m.group(2)!=null?m.group(2):m.group(3);}
   static int comma(String s){boolean q=false;for(int i=0;i<s.length();i++){char c=s.charAt(i);if(c=='"')q=!q;else if(c==','&&!q)return i;}return -1;}
   static Parsed parse(String body,String id,String base){try{return parseReader(new BufferedReader(new StringReader(body)),id,base);}catch(IOException e){throw new IllegalArgumentException(e);}}
@@ -273,11 +489,17 @@ public class MainActivity extends Activity {
     for(Source s:sources)if(s.enabled)loadGuide(s.id,s.epg,null,notify);
     String shared=EpgStore.url(this,EpgStore.SHARED);if(!shared.isEmpty())loadGuide(EpgStore.SHARED,shared,null,notify);
     loadGuide(EpgStore.BR,EpgStore.BR_URL,null,notify);
-    if(notify)toast("Atualizando programação…");
+    if(notify){
+      toast("Atualizando programação…");
+      if(tab.equals("GuiaConfig")&&iptvGuide!=null)iptvGuide.render();
+    }
   }
   void refreshEpg(Source s,boolean notify){if(s.enabled)loadGuide(s.id,s.epg,null,notify);}
   void readEpg(Source s,Uri file,boolean notify){loadGuide(s.id,s.epg,file,notify);}
   void loadGuide(String id,String url,Uri file,boolean force){
+    if(io.isShutdown()||guideUpdates.contains(id))return;
+    boolean tracked=force&&(file!=null||http(url));
+    if(tracked)guideUpdates.add(id);
     io.execute(()->{
       Map<String,ArrayList<Programme>> result=EpgStore.read(this,id);
       if(!result.isEmpty())publishGuide(id,result);
@@ -290,7 +512,13 @@ public class MainActivity extends Activity {
         }else return;
         publishGuide(id,result);
         if(force)runOnUiThread(()->toast("Programação atualizada"));
-      }catch(Exception e){if(force)runOnUiThread(()->toast("Falha no EPG; último guia válido preservado"));}
+      }catch(Exception e){if(force)runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())toast("Falha no EPG; último guia válido preservado");});}
+      finally{
+        if(tracked)handler.post(()->{
+          guideUpdates.remove(id);
+          if(tab.equals("GuiaConfig")&&iptvGuide!=null&&!isFinishing()&&!isDestroyed())iptvGuide.refresh();
+        });
+      }
     });
   }
   void publishGuide(String id,Map<String,ArrayList<Programme>> result){runOnUiThread(()->{if(isFinishing()||isDestroyed())return;if(!id.equals(EpgStore.SHARED)&&!id.equals(EpgStore.BR)){boolean exists=false;for(Source src:sources)if(src.id.equals(id)&&src.enabled)exists=true;if(!exists)return;}guide.keySet().removeIf(k->k.startsWith(id+"|"));guide.putAll(result);if(tab.equals("Guia"))show();});}
@@ -307,7 +535,16 @@ public class MainActivity extends Activity {
     if(alternatives(c).isEmpty()){toast("Nenhuma fonte ativa disponível");return;}
     startActivity(new Intent(this,HomeActivity.class).putExtra("cajuz_play_channel",ChannelIdentity.key(c)));finish();
   }
-  @Override public void onBackPressed(){if(groupOpen){show();return;}if(channelManager!=null&&channelManager.back())return;finish();}
+  @Override public void onBackPressed(){
+    if(tab.equals("Backup")){if(!backFromBackup())finish();return;}
+    if(tab.equals("Guia")&&guideGridFromSettings){guideGridFromSettings=false;tab="GuiaConfig";show();return;}
+    if(tab.equals("GuiaConfig")&&iptvGuide!=null&&iptvGuide.back())return;
+    if(tab.equals("Listas")&&iptvLists!=null){if(busy){toast("Aguarde a importação");return;}if(iptvLists.back())return;}if(groupOpen){show();return;}if(channelManager!=null&&channelManager.back())return;finish();}
+  @Override public void onWindowFocusChanged(boolean hasFocus){
+    super.onWindowFocusChanged(hasFocus);
+    if(hasFocus&&tab.equals("Backup")&&backupFocusPending)restoreBackupFocus();
+    if(hasFocus&&tab.equals("GuiaConfig")&&iptvGuide!=null)iptvGuide.onWindowFocus();
+  }
   @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);io.shutdownNow();logos.shutdownNow();cache.evictAll();super.onDestroy();}
   boolean save(){try{JSONObject root=new JSONObject();JSONArray list=new JSONArray();for(Source s:sources){JSONObject a=new JSONObject();a.put("id",s.id).put("name",s.name).put("url",s.url).put("epg",s.epg).put("enabled",s.enabled);JSONArray cs=new JSONArray();for(Channel c:s.channels)cs.put(new JSONObject().put("name",c.name).put("id",c.id).put("group",c.group).put("logo",c.logo).put("url",c.url).put("country",c.country).put("number",c.number));a.put("channels",cs);list.put(a);}root.put("sources",list).put("hidden",new JSONArray(hidden)).put("favorites",new JSONArray(favorites)).put("hiddenGroups",new JSONArray(hiddenGroups)).put("hiddenCountries",new JSONArray(hiddenCountries)).put("shownChannels",new JSONArray(shownChannels));android.util.AtomicFile f=new android.util.AtomicFile(new File(getFilesDir(),"library.json"));FileOutputStream out=f.startWrite();try{out.write(root.toString().getBytes(StandardCharsets.UTF_8));f.finishWrite(out);}catch(Exception ex){f.failWrite(out);throw ex;}return true;}catch(Exception e){toast("Não foi possível salvar os dados");return false;}}
   void seedRequestedLists(){

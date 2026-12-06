@@ -83,3 +83,33 @@ import java.util.concurrent.Executors
     }
 }
 internal fun tvTime(value:Long)=SimpleDateFormat("HH:mm",Locale.getDefault()).format(Date(value))
+
+@Composable internal fun HomeStartInfo(activity:Activity,card:HomeStartCard,
+    channelNumber:(MainActivity.Channel?)->String,modifier:Modifier=Modifier){
+    val p=LocalGlass.current
+    val channel=card.channel
+    // schedule() reads cached XMLTV files only. It does not download a guide or tune.
+    val programme by produceState("",card.key(),channel?.source){
+        value=""
+        if(channel!=null)while(true){
+            value=withContext(Dispatchers.IO){
+                runCatching{
+                    val now=System.currentTimeMillis()
+                    EpgStore.schedule(activity,channel).firstOrNull{it.start<=now&&it.end>now}?.title.orEmpty()
+                }.getOrDefault("")
+            }
+            delay(60000L)
+        }
+    }
+    FocusCard(modifier){
+        Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.Center){
+            if(channel!=null){
+                Label(listOf(channelNumber(channel),channel.name).filter{it.isNotBlank()}.joinToString(" · "),
+                    size=27.sp,weight=FontWeight.SemiBold,lines=2)
+                if(programme.isNotBlank())Label("No ar: "+programme,size=21.sp,color=p.secondary,lines=2)
+            }else if(card.detail.isNotBlank()){
+                Label(card.detail,size=23.sp,color=p.secondary,lines=2)
+            }
+        }
+    }
+}
