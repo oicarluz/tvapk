@@ -66,6 +66,22 @@ final class RecentsList {
         if (it != null) out.add(it);
     }
 
+    static final class ReturnFocus {
+        final boolean insideRecents;
+        final int index;
+
+        private ReturnFocus(boolean insideRecents, int index) {
+            this.insideRecents = insideRecents;
+            this.index = index;
+        }
+    }
+
+    /** Missing packages focus the folder on the drawer root, not a different app. */
+    static ReturnFocus returnFocus(List<HomeApps.Item> items, String pkg, int folderIndex) {
+        int appIndex = indexOfPkg(items, pkg);
+        return appIndex >= 0 ? new ReturnFocus(true, appIndex) : new ReturnFocus(false, folderIndex);
+    }
+
     /** Index of a package in a Recents list, or -1. Identity is the package, never the position. */
     static int indexOfPkg(List<HomeApps.Item> items, String pkg) {
         if (items == null || pkg == null) return -1;
@@ -76,3 +92,4 @@ final class RecentsList {
         return -1;
     }
 }
+

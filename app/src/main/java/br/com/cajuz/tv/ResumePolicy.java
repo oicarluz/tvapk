@@ -23,6 +23,11 @@ final class ResumePolicy {
     /** Horizontal D-pad is navigation, not a first-channel shortcut. */
     static boolean canZapFromHero(boolean hasCurrentChannel){return hasCurrentChannel;}
 
+    /** An explicit overlay return outranks automatic fullscreen, but not preview restoration. */
+    static boolean autoFullscreen(Mode mode,Action action,boolean overlayOpen){
+        return !overlayOpen&&mode==Mode.FULLSCREEN&&auto(mode,action);
+    }
+
     static boolean auto(Mode mode,Action action){
         return action==Action.RESUME&&(mode==Mode.PREVIEW||mode==Mode.FULLSCREEN);
     }
