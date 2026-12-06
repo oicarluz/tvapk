@@ -140,7 +140,15 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     fun pause(){if(drawerOpen)closeAppsDrawer();hideControls();homeActive=false;pressedKey=0;cancelFocusTune();clearNumber();remoteHandler.removeCallbacksAndMessages(null);numberFeedback="";playback.pause()}
     fun destroy(){dead=true;pause();searchReader.shutdownNow();shelfReader.shutdownNow();drawerReader.shutdownNow();playback.destroy();compose.disposeComposition();imgCache.evictAll()}
     fun returnTop(){resetNavigation()}
-    fun resetForHome(){if(drawerOpen)closeAppsDrawer();recentsReturnPkg=null;drawerPendingRecentsPkg=null;closeSearch();requestedChannel=null;playerReturn=null;waitForChannelChoice=false;hideControls();pressedKey=0;cancelFocusTune();clearNumber();if(playback.full)playback.leaveFull(all);resetNavigation();ensureChannel()}
+    fun resetForHome(){
+        if(drawerOpen)closeAppsDrawer()
+        cancelRecentsReturn()
+        closeSearch();requestedChannel=null;playerReturn=null
+        hideControls();pressedKey=0;cancelFocusTune();clearNumber()
+        if(playback.full)playback.leaveFull(all)
+        // HOME resets navigation, not the requirement to choose an available channel.
+        resetNavigation();ensureChannel()
+    }
     private val navigation=HomeNavigation()
     private var navRevision by mutableIntStateOf(0)
     private val remoteHandler=android.os.Handler(android.os.Looper.getMainLooper())
@@ -185,7 +193,12 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private fun rows():List<String> = listOf("header","hero","favorites","apps")
     private fun syncNavigation(){navigation.sync(rows().associateWith{row->tiles(row).map{it.id}})}
     private fun resetNavigation(){cancelFocusTune();clearNumber();syncNavigation();navigation.go("hero");navRevision++}
-    fun requestChannel(key:String){closeSearch();requestedChannel=key;hideControls();ensureChannel()}
+    private fun cancelRecentsReturn(){recentsReturnPkg=null;drawerPendingRecentsPkg=null}
+    fun requestChannel(key:String){
+        if(drawerOpen)closeAppsDrawer()
+        cancelRecentsReturn()
+        closeSearch();requestedChannel=key;hideControls();ensureChannel()
+    }
     private fun hideControls(){controlTimeout?.let{remoteHandler.removeCallbacks(it)};controlTimeout=null;controls=-1}
     private fun showControls(index:Int=0){controls=index;controlTimeout?.let{remoteHandler.removeCallbacks(it)};val task=Runnable{if(pressedKey==0){controls=-1;controlTimeout=null}else showControls(controls)};controlTimeout=task;remoteHandler.postDelayed(task,PlayerControlPolicy.HIDE_MS)}
     private fun cancelFocusTune(){
@@ -384,6 +397,8 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         openChannelOverlay(true,1)
     }
     private fun openChannelOverlay(browse:Boolean,header:Int){
+        if(drawerOpen)closeAppsDrawer()
+        cancelRecentsReturn()
         cancelFocusTune();clearNumber();cancelNumberFeedback();hideControls()
         if(playback.full){playerReturn=null;playback.leaveFull(all)}
         browseMode=browse;filterPicker=null;closeChannelGuide()
