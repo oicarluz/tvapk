@@ -1,4 +1,4 @@
-name: Cajuz TV 1.4.0-rc1 release candidate regression private signing handoff
+name: Cajuz TV 1.4.1-alpha1 release candidate regression private signing handoff
 on:
   push:
     branches: [cajuz-launcher]
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Cajuz-TV-test-results-1.4.0-rc1
+          name: Cajuz-TV-test-results-1.4.1-alpha1
           path: app/build/test-results/testDebugUnitTest/
       - name: Seal release for local permanent signing
         run: |
@@ -78,12 +78,12 @@ jobs:
           CERT
           bt="$ANDROID_HOME/build-tools/35.0.0"
           "$bt/zipalign" -f -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
-          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$RUNNER_TEMP/aligned.apk" -out handoff/Cajuz-TV-1.4.0-rc1-build.cms "$RUNNER_TEMP/recipient.pem"
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$RUNNER_TEMP/aligned.apk" -out handoff/Cajuz-TV-1.4.1-alpha1-build.cms "$RUNNER_TEMP/recipient.pem"
           cp "$bt/lib/apksigner.jar" handoff/apksigner.jar
           (cd handoff && sha256sum * > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: Cajuz-TV-1.4.0-rc1-private-handoff
+          name: Cajuz-TV-1.4.1-alpha1-private-handoff
           path: handoff/
           retention-days: 1
           if-no-files-found: error
