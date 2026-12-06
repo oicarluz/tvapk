@@ -68,11 +68,12 @@ final class PhoneSetup {
     String page(){
         StringBuilder options=new StringBuilder();
         try{JSONObject root=new JSONObject(new String(new AtomicFile(new File(activity.getFilesDir(),"library.json")).readFully(),StandardCharsets.UTF_8));JSONArray src=root.optJSONArray("sources");if(src!=null)for(int i=0;i<src.length();i++){JSONObject x=src.getJSONObject(i);options.append("<option value='").append(esc(x.getString("id"))).append("'>").append(esc(x.optString("name"))).append(x.optBoolean("enabled",true)?" (ativa)":" (desativada)").append("</option>");}}catch(Exception ignored){}
+        ResumePolicy.Mode startup=ResumePolicy.mode(CajuzPrefs.startup(activity));
         return "<h1>CAJUZ TV</h1><p>Configuração local · confirme cada alteração na TV.</p>"
         +"<section><h2>Adicionar lista IPTV</h2><form method='post'><input type='hidden' name='action' value='add'><input type='url' name='value' placeholder='https://…/lista.m3u' required><button>Enviar à TV</button></form></section>"
         +"<section><h2>Ativar ou desativar lista</h2><form method='post'><input type='hidden' name='action' value='toggle'><select name='id' required>"+options+"</select><select name='mode'><option value='on'>Ativar</option><option value='off'>Desativar sem excluir</option></select><button>Enviar à TV</button></form></section>"
         +"<section><h2>EPG compartilhado</h2><form method='post'><input type='hidden' name='action' value='epg'><input type='url' name='value' placeholder='https://…/guide.xml.gz' required><button>Enviar à TV</button></form></section>"
-        +"<section><h2>Inicialização</h2><form method='post'><input type='hidden' name='action' value='startup'><select name='mode'><option value='preview'>Último canal na Home</option><option value='fullscreen'>Último canal em tela cheia</option><option value='idle'>Sem reprodução automática</option></select><button>Enviar à TV</button></form></section>";
+        +"<section><h2>Inicialização</h2><form method='post'><input type='hidden' name='action' value='startup'><select name='mode'><option value='idle'"+(startup==ResumePolicy.Mode.CONFIRM?" selected":"")+">Sem reprodução automática</option><option value='preview'"+(startup==ResumePolicy.Mode.PREVIEW?" selected":"")+">Último canal na Home</option><option value='fullscreen'"+(startup==ResumePolicy.Mode.FULLSCREEN?" selected":"")+">Último canal em tela cheia</option></select><button>Enviar à TV</button></form></section>";
     }
     static String esc(String s){return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("'","&#39;").replace("\"","&quot;");}
     void reply(Socket c,int code,String content)throws IOException{

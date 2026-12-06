@@ -96,3 +96,10 @@ Revisão: tentar ativar uma fonte vazia com link inválido não deve ativá-la. 
 - Na Busca e na Biblioteca da Home, aplique filtros, abra um resultado depois da primeira fileira e volte. Os filtros e o canal de origem continuam selecionados. Uma segunda volta fecha a sobreposição.
 - Em perfil de teste e com dados sintéticos, retire o canal original durante uma atualização. A tela deve explicar a indisponibilidade e levar o foco a uma ação segura, sem abrir outro canal automaticamente.
 - Teste os números do controle durante a reprodução, o retorno de diálogos e a gaveta novamente. Não confunda aprovação no CI com o teste na TCL.
+
+## Continuar assistindo · 1.4.1-alpha11 (build 42)
+
+- Em modo Sem reprodução automática, assista a um canal até carregar, feche o Cajuz TV e abra de novo. O foco começa no destaque, com nome e número do canal. Não deve haver vídeo/áudio antes de OK. Um OK abre o mesmo canal em tela cheia; Voltar retorna ao destaque.
+- Navegue pelos Favoritos antes de apertar OK no modo manual. Só mudar o foco não inicia um canal. As teclas de canal/número e OK no favorito continuam sendo escolhas explícitas.
+- Em um perfil descartável, cubra: sem canais (OK abre Listas), sem histórico (OK abre a Biblioteca), último canal oculto (aviso, sem nome/art antigo, OK abre Biblioteca sem tocar outro). Confira que o card nunca cita um programa inexistente.
+- Em perfil de teste com preferências explícitas Prévia e Tela cheia (Configurar pelo celular), confirme que ambas retomam apenas o último canal disponível e que o formulário mostra a opção configurada.

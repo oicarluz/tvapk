@@ -44,7 +44,7 @@ import java.util.concurrent.Executors
 
 
 @Composable internal fun HomeScreen(
-    activity:Activity,light:Boolean,playback:HomePlayback,currentRow:String,currentItem:String,
+    activity:Activity,light:Boolean,playback:HomePlayback,startCard:HomeStartCard,currentRow:String,currentItem:String,
     favorites:List<HomeTile>,apps:List<HomeTile>,header:List<HomeTile>,appRevision:Int,digits:String,numberFeedback:String,controls:Int,
     channelNumber:(MainActivity.Channel?)->String,logo:@Composable (String,Modifier)->Unit,banner:(String)->Bitmap?,overlay:(@Composable ()->Unit)?=null
 ){
@@ -73,7 +73,8 @@ import java.util.concurrent.Executors
                         Spacer(Modifier.height(HomeLayout.HEADER_GAP.dp))
                         Row(Modifier.fillMaxWidth().height(g.heroH.dp),horizontalArrangement=Arrangement.spacedBy(HomeLayout.PANEL_GAP.dp)){
                             Spacer(Modifier.width(g.heroW.dp).fillMaxHeight())
-                            NowPlayingPanel(playback,channelNumber,logo,Modifier.weight(1f).fillMaxHeight())
+                            if(playback.channel==null)HomeStartInfo(activity,startCard,channelNumber,Modifier.weight(1f).fillMaxHeight())
+                            else NowPlayingPanel(playback,channelNumber,logo,Modifier.weight(1f).fillMaxHeight())
                         }
                         Spacer(Modifier.height(TvTokens.section))
                         ChannelRow(favorites,g.cardW.dp,g.cardH.dp,currentRow=="favorites",currentItem,playback.channel?.let{ChannelIdentity.key(it)},playback.ready,channelNumber,logo)
@@ -82,7 +83,7 @@ import java.util.concurrent.Executors
                     }
                 }
                 // Keep this call at the same composition position when switching fullscreen.
-                HeroPlayer(activity,playback,currentRow=="hero",digits,numberFeedback,controls,channelNumber,logo,Modifier.absoluteOffset(videoX,videoY).size(videoW,videoH))
+                HeroPlayer(activity,playback,startCard,currentRow=="hero",digits,numberFeedback,controls,channelNumber,logo,Modifier.absoluteOffset(videoX,videoY).size(videoW,videoH))
                 if(!playback.full&&overlay!=null){
                     Box(Modifier.fillMaxSize().zIndex(10f).background(palette.base)){overlay()}
                 }
