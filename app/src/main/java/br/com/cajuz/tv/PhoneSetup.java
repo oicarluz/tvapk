@@ -40,7 +40,7 @@ final class PhoneSetup {
                 ImageView img=new ImageView(activity);img.setImageBitmap(qr);view.addView(img,new LinearLayout.LayoutParams(260,260));
                 TextView desc=new TextView(activity);desc.setText("Escaneie com o celular na mesma rede.\nUse apenas uma rede de confiança. A conexão local não é criptografada.\nCada alteração precisa ser aprovada nesta TV.\nSessão válida por 10 minutos.");desc.setGravity(android.view.Gravity.CENTER);view.addView(desc);
                 TextView url=new TextView(activity);url.setText(address);url.setTextSize(12);url.setTextIsSelectable(true);view.addView(url);
-                dialog=new AlertDialog.Builder(activity).setTitle("Configurar pelo celular").setView(view).setNegativeButton("Encerrar sessão",(d,i)->close()).create();dialog.setOnDismissListener(d->close());dialog.show();ui.postDelayed(expire,Math.max(0,deadline-SystemClock.elapsedRealtime()));
+                dialog=CajuzDesign.dialog(activity).setTitle("Configurar pelo celular").setView(view).setNegativeButton("Encerrar sessão",(d,i)->close()).create();dialog.setOnDismissListener(d->close());dialog.show();ui.postDelayed(expire,Math.max(0,deadline-SystemClock.elapsedRealtime()));
             });
             while(!closed&&SystemClock.elapsedRealtime()<deadline){try(Socket c=s.accept()){client=c;if(!c.getInetAddress().isSiteLocalAddress())continue;c.setSoTimeout(3500);serve(c);}catch(SocketTimeoutException ignored){}catch(Exception ignored){}finally{client=null;}}
         }catch(Exception e){ui.post(()->{if(!closed)Toast.makeText(activity,"Não foi possível abrir a configuração local. Verifique a rede.",Toast.LENGTH_LONG).show();});}finally{ui.post(()->close());}},"cajuz-phone").start();
@@ -83,7 +83,7 @@ final class PhoneSetup {
     void confirm(String action,String value,String id,String mode){
         if(closed||activity.isFinishing()||SystemClock.elapsedRealtime()>=deadline){close();return;}
         String summary=action.equals("toggle")?(mode.equals("on")?"Ativar ":"Desativar ")+listName(id):action.equals("startup")?"Inicialização: "+(mode.equals("preview")?"último canal na Home":mode.equals("fullscreen")?"tela cheia":"sem reprodução automática"):(action.equals("add")?"Adicionar lista de ":"Configurar EPG de ")+URI.create(value).getHost();
-        approval=new AlertDialog.Builder(activity).setTitle("Autorizar alteração do celular?").setMessage(summary+"\n\nConfirme somente se você enviou esta solicitação.").setNegativeButton("Recusar",(d,i)->{pending=false;}).setPositiveButton("Autorizar",(d,i)->{
+        approval=CajuzDesign.dialog(activity).setTitle("Autorizar alteração do celular?").setMessage(summary+"\n\nConfirme somente se você enviou esta solicitação.").setNegativeButton("Recusar",(d,i)->{pending=false;}).setPositiveButton("Autorizar",(d,i)->{
             if(closed||SystemClock.elapsedRealtime()>=deadline){close();return;}
             if(action.equals("startup")){CajuzPrefs.set(activity,"startup",mode);pending=false;Toast.makeText(activity,"Preferência salva",Toast.LENGTH_SHORT).show();return;}
             close();activity.startActivity(new Intent(activity,MainActivity.class).putExtra("cajuz_tab","Listas").putExtra("phone_action",action).putExtra("phone_value",value).putExtra("phone_id",id).putExtra("phone_mode",mode));
