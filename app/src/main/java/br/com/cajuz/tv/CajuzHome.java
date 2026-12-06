@@ -91,7 +91,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     void openPackage(String p){Intent i=HomeApps.launchIntent(activity.getPackageManager(),p);if(i!=null)try{activity.startActivity(i);Recent.note(activity,p);}catch(Exception e){toast("Não foi possível abrir o aplicativo");}}
     void toast(String s){Toast.makeText(activity,s,Toast.LENGTH_SHORT).show();}
     void openChannelSearch(){if(!section.equals("Início"))select("Início");tvHome.openSearch();}
-    void iptv(String tab){if("Buscar".equals(tab)){openChannelSearch();return;}Intent i=new Intent(activity,MainActivity.class).putExtra("cajuz_tab",tab);activity.startActivity(i);}
+    void iptv(String tab){if("Buscar".equals(tab)){openChannelSearch();return;}if("Ao vivo".equals(tab)||"Favoritos".equals(tab)){if(!section.equals("Início"))select("Início");tvHome.openLibrary("Favoritos".equals(tab));return;}Intent i=new Intent(activity,MainActivity.class).putExtra("cajuz_tab",tab);activity.startActivity(i);}
     void settings(){activity.startActivity(new Intent(activity,SettingsActivity.class).putExtra(SettingsActivity.EXTRA_SETTINGS,true));}
     void openPick(Recs.Pick p){if(p.pkg==null){toast("Serviço de streaming indisponível");return;}if(!HomeApps.open(activity,HomeApps.app(p.pkg,p.app==null?p.title:p.app,p.link),null))toast("Não foi possível abrir o título");}
     void render(boolean focusFirst){

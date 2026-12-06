@@ -24,3 +24,12 @@ Estado inicial: testes físicos não realizados.
 - Medições de memória e reprodução contínua; teste de rede local.
 - Listas adicionais do repositório Ramys não estão pré-configuradas; validar disponibilidade e direitos, formato e tamanho.
 Não publicar como versão estável antes de resolver pendências críticas.
+
+## Biblioteca de canais · 1.4.1-alpha3 / build 34
+
+- Na Home, abra a biblioteca pelo ícone de TV ao lado da busca. O OK longo na TV ao vivo também abre a biblioteca.
+- Percorra Todos/Favoritos, País, Categoria e Lista. Faça uma busca pelo número de um canal; abra a busca da Home separadamente e confirme que o filtro da biblioteca não vazou para ela.
+- Numa lista com mais de uma fileira, use ↓ da última coluna para uma fileira final incompleta. Confirme que o foco não sai da grade.
+- Abra um canal com OK e volte do player: a seleção deve continuar no mesmo canal. Com OK longo, teste adicionar/remover favorito, ocultar e consultar o guia do canal. O guia usa a programação já carregada; configuração e importação de EPG continuam no fluxo existente.
+- Teste claro/escuro, lista vazia, 11 mil canais e uma instalação sobre a alpha2 sem desinstalar. Valide favoritos, numeração, listas e o launcher após reiniciar a TCL.
+- A migração não altera identificador, chave de assinatura, formato dos dados, motor do player nem configuração do launcher. As telas administrativas ainda fazem parte de uma etapa posterior.
