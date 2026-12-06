@@ -136,7 +136,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         }
     }
     fun beginLibraryLoad(){libraryLoaded=false;startCard=HomeStartCard(ResumePolicy.Action.LOADING);if(searchOpen){searchGeneration++;searchBusy=true};playback.libraryLoading()}
-    fun resume(){if(dead)return;homeActive=true;pressedKey=0;searchPressedTarget="";playback.resume();light=CajuzTheme.isLight(activity);ensureChannel();maybeReopenRecents()}
+    fun resume(){if(dead)return;homeActive=true;pressedKey=0;searchPressedTarget="";playback.resume();light=CajuzTheme.isLight(activity);maybeReopenRecents();ensureChannel()}
     fun pause(){if(drawerOpen)closeAppsDrawer();hideControls();homeActive=false;pressedKey=0;cancelFocusTune();clearNumber();remoteHandler.removeCallbacksAndMessages(null);numberFeedback="";playback.pause()}
     fun destroy(){dead=true;pause();searchReader.shutdownNow();shelfReader.shutdownNow();drawerReader.shutdownNow();playback.destroy();compose.disposeComposition();imgCache.evictAll()}
     fun returnTop(){resetNavigation()}
@@ -484,13 +484,20 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         drawerPendingRecentsPkg=pkg
         openAppsDrawer(recentsReturnOriginRow.takeIf{it.isNotEmpty()},recentsReturnOriginItem.takeIf{it.isNotEmpty()})
     }
-    /** Applied when the drawer reload finishes after a return: enter the Recents folder and select the returned app by package. Falls back to the top when the package is gone (uninstalled while away). */
+    /** Restore the same package, or focus the Recentes folder without entering it. */
     private fun enterRecentsAfterReturn(){
         val pkg=drawerPendingRecentsPkg?:return
         drawerPendingRecentsPkg=null
-        val folder=drawerRoot.firstOrNull{it.key==RecentsList.KEY}?:return
-        enterDrawerFolder(folder)
-        drawerSelected=RecentsList.indexOfPkg(folder.children?:emptyList(),pkg).coerceAtLeast(0)
+        val rootIndex=drawerRoot.indexOfFirst{it.key==RecentsList.KEY}
+        if(rootIndex<0)return
+        val folder=drawerRoot[rootIndex]
+        val target=RecentsList.returnFocus(folder.children,pkg,rootIndex)
+        if(target.insideRecents){
+            enterDrawerFolder(folder)
+        }else{
+            drawerFolder=null;drawerItems=drawerRoot
+        }
+        drawerSelected=target.index
         drawerTopRow=AppsDrawerNavigation.topRow(drawerSelected,0,drawerItems.size)
     }
     private fun drawerBack(){
@@ -772,7 +779,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         val mode=ResumePolicy.mode(CajuzPrefs.startup(activity))
         if(selected!=null&&ResumePolicy.auto(mode,startCard.action)){
             playback.tune(selected,true)
-            if(mode==ResumePolicy.Mode.FULLSCREEN)enterFull()
+            if(ResumePolicy.autoFullscreen(mode,startCard.action,drawerOpen||searchOpen))enterFull()
         }else playback.clearChannel()
     }
     private fun zap(delta:Int){

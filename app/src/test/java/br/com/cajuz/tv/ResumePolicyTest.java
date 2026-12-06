@@ -22,6 +22,14 @@ public class ResumePolicyTest {
             assertFalse(auto(mode("fullscreen"),unavailable));
         }
     }
+    @Test public void explicitOverlayReturnOutranksFullscreenAutoplay(){
+        assertTrue(autoFullscreen(Mode.FULLSCREEN,Action.RESUME,false));
+        assertFalse(autoFullscreen(Mode.FULLSCREEN,Action.RESUME,true));
+        assertTrue(auto(Mode.FULLSCREEN,Action.RESUME));
+        assertFalse(autoFullscreen(Mode.FULLSCREEN,Action.MISSING,false));
+        assertFalse(autoFullscreen(Mode.PREVIEW,Action.RESUME,false));
+        assertFalse(autoFullscreen(Mode.CONFIRM,Action.RESUME,false));
+    }
     @Test public void emptyAndUnknownHistoryHaveDifferentActions(){
         assertEquals(Action.LOADING,action(false,false,false,false,false));
         assertEquals(Action.CONFIGURE,action(true,false,false,false,false));
