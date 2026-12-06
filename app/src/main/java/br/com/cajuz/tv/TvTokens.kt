@@ -3,18 +3,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 object TvTokens {
-    val background=Color(0xFF0B1311)
-    val surface=Color(0xFF15251E)
-    val raised=Color(0xFF2B3D36)
-    val primary=Color(0xFFF2F8F4)
-    val secondary=Color(0xFFB0C2B8)
-    val accent=Color(0xFF65D89A)
-    val live=Color(0xFFE5484D)
-    val focus=Color.White
+    private val neutral=CajuzVisualTokens.DARK
+    val background=Color(neutral.base)
+    val surface=Color(neutral.panel)
+    val raised=Color(neutral.raised)
+    val primary=Color(neutral.text)
+    val secondary=Color(neutral.secondary)
+    val accent=Color(neutral.accent)
+    val live=Color(CajuzVisualTokens.LIVE)
+    val focus=Color(neutral.focusBorder)
     val gap=HomeLayout.CARD_GAP.dp
     val section=HomeLayout.BLOCK_GAP.dp
-    val radius=12.dp
-    val playerRadius=16.dp
+    val radius=CajuzVisualTokens.RADIUS_DP.dp
+    val playerRadius=CajuzVisualTokens.PLAYER_RADIUS_DP.dp
     val headerHeight=HomeLayout.HEADER.dp
     val secondarySize=20.sp
     val titleSize=30.sp
