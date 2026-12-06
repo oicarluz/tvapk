@@ -65,3 +65,11 @@ Não publicar como versão estável antes de resolver pendências críticas.
 5. Voltar até Configurações e a Home, conferindo o foco no atalho de origem. Conferir Visibilidade, Guia e Backup existentes (fora da migração) e o player. Repetir a homologação dos Recentes da alpha5.
 
 Revisão: tentar ativar uma fonte vazia com link inválido não deve ativá-la. Voltar do teclado/seletor sem confirmar deve devolver o foco ao controle de origem. Ao remover uma fonte de teste, o foco deve ir para a vizinha, ou para Adicionar lista quando não restar nenhuma.
+
+## Visibilidade · 1.4.1-alpha7 (build 38)
+
+- Em Configurações → Canais e listas → Visibilidade, entrar em Filtros e escolher país, categoria ou lista ativa. Voltar deve preservar o ponto de entrada.
+- Usar Buscar com e sem acentos, por nome ou número de cinco dígitos. Conferir mensagem quando não há resultados.
+- OK em um canal abre opções, sem mudar nada. Escolher Ocultar (ou Reexibir) explicitamente. Em Todos, o foco volta ao mesmo canal; se ele saiu do recorte escolhido, fica em um vizinho. Desfazer deve recompor a regra/visibilidade anterior.
+- Segurar OK para iniciar seleção ou usar Selecionar em lote. Cancelar a confirmação não deve alterar canais. Ao confirmar, confira que favoritos, números e guias permanecem.
+- Alterar regra de país/categoria de teste: a prévia deve indicar os canais abrangidos e uma exceção individual deve permanecer. Voltar uma vez encerra a seleção em lote; voltar novamente retorna à tela anterior.
