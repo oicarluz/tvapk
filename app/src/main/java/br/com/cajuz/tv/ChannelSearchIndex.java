@@ -41,6 +41,14 @@ final class ChannelSearchIndex {
     static String normalize(String s){
         return Normalizer.normalize(s==null?"":s,Normalizer.Form.NFD).replaceAll("\\p{M}+","").toLowerCase(Locale.ROOT).trim();
     }
+    List<Entry> browseFavorites(String country,String category,String source,List<String> keys){
+        List<Entry> visible=find("",country,category,source,true,new HashSet<>(keys));
+        Map<String,Entry> byKey=new HashMap<>();
+        for(Entry e:visible)byKey.put(e.key,e);
+        ArrayList<Entry> ordered=new ArrayList<>();
+        for(String key:keys){Entry e=byKey.remove(key);if(e!=null)ordered.add(e);}
+        return ordered;
+    }
     List<Entry> find(String query,String country,String category,String source,boolean onlyFavorites,Set<String> favorites){
         String q=normalize(query);
         boolean numeric=q.matches("[0-9]{1,6}");

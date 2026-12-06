@@ -19,6 +19,19 @@ public class ChannelSearchIndexTest {
         assertEquals("Internacional",index.sourceLabel("two"));
         assertTrue(index.find("","US","","one",false,Collections.emptySet()).isEmpty());
     }
+    @Test public void libraryFavoritesRetainCustomOrderAndOnlyVisibleChannels(){
+        MainActivity.Channel a=channel("Canal A","a.br","one",1,"BR","News");
+        MainActivity.Channel b=channel("Canal B","b.br","two",2,"BR","TV");
+        MainActivity.Channel c=channel("Canal C","c.br","two",3,"BR","News");
+        ChannelSearchIndex index=new ChannelSearchIndex(Arrays.asList(a,b,c),Arrays.asList(a,b,c),ch->ch.number,Collections.emptyMap());
+        List<String> saved=Arrays.asList(ChannelIdentity.key(c),"missing",ChannelIdentity.key(a),ChannelIdentity.key(c));
+        List<ChannelSearchIndex.Entry> visible=index.browseFavorites("BR","News","",saved);
+        assertEquals(2,visible.size());
+        assertSame(c,visible.get(0).channel);
+        assertSame(a,visible.get(1).channel);
+        assertSame(c,index.browseFavorites("BR","News","two",saved).get(0).channel);
+        assertTrue(index.browseFavorites("BR","TV","",saved).isEmpty());
+    }
     @Test public void twelveThousandEntriesRemainSearchable(){
         ArrayList<MainActivity.Channel> channels=new ArrayList<>();
         for(int i=1;i<=12000;i++)channels.add(channel("Canal "+i,"channel"+i+".br","one",i,"BR","TV"));
