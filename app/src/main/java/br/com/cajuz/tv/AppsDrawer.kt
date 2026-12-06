@@ -127,6 +127,9 @@ internal fun AppsDrawer(
                             Box(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.Center) {
                                 if (item.pkg != null && pinned.contains(item.pkg)) {
                                     Label("Fixado", size = 14.sp, color = p.secondary)
+                                } else if (item.kind == HomeApps.FOLDER && item.key == RecentsList.KEY) {
+                                    val n = item.children?.size ?: 0
+                                    Label(if (n == 1) "1 recente" else "$n recentes", size = 14.sp, color = p.secondary)
                                 }
                             }
                         }
