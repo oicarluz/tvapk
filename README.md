@@ -2,9 +2,9 @@
 
 Launcher para Android TV e Google TV com IPTV integrado. A branch de desenvolvimento do app é `cajuz-launcher`. O build aplica `tools/prepare-launcher.py` sobre o Free My TV (MIT), fixado no commit `eb943afe0b713b2b947c096ee1e7ff0ee0430a40`. Os arquivos gerados não devem ser editados diretamente. O pacote é `br.com.cajuz.tv` e requer Android 8.0 (API 26) ou posterior.
 
-## Estado desta candidata: 1.4.1-alpha3 (build 34)
+## Estado desta candidata: 1.4.1-alpha4 (build 35)
 
-Busca e biblioteca IPTV compartilham a interface da Home; os filtros da biblioteca são independentes. A biblioteca permite navegar por canal, país, categoria, lista e favoritos e consultar o guia salvo de um canal. A compilação e os testes unitários passaram. A TCL ainda precisa de homologação física; a gaveta, os recentes e a migração das telas administrativas seguem em etapas posteriores.
+Busca e biblioteca IPTV compartilham a interface da Home; os filtros da biblioteca são independentes. A biblioteca permite navegar por canal, país, categoria, lista e favoritos e consultar o guia salvo de um canal. Esta candidata integra a gaveta de aplicativos do Muse à Home, pela barra superior e pelo card Todos os apps. A TCL ainda precisa de homologação física; os recentes e a migração das telas administrativas seguem em etapas posteriores.
 
 Para compilar e distribuir, consulte [DISTRIBUICAO.md](DISTRIBUICAO.md). Para testar na TV, consulte [HOMOLOGACAO.md](HOMOLOGACAO.md). Use apenas fontes IPTV autorizadas e prefira HTTPS.
 

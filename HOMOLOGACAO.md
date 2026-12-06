@@ -39,3 +39,11 @@ Estado inicial: testes físicos não realizados.
 - Medições de memória e reprodução contínua; teste de rede local.
 - Listas adicionais do repositório Ramys não estão pré-configuradas; validar disponibilidade e direitos, formato e tamanho.
 Não publicar como versão estável antes de resolver pendências críticas.
+
+## Gaveta do Muse · 1.4.1-alpha4 (build 35)
+
+1. No atalho superior “Todos os apps”, abra com OK, navegue até outra linha e pressione Voltar. O foco deve voltar ao atalho superior.
+2. Repita pelo card “Todos os apps” na fileira inferior. O foco agora deve voltar ao card.
+3. Em uma pasta, Voltar mantém o foco na pasta; o segundo Voltar fecha a gaveta. Em um app, segure OK para fixar/desafixar. Confira o selo na gaveta e a mudança na Home.
+4. Teste abrir e voltar de um app, além de tema claro/escuro. Na gaveta, as teclas numéricas ou de canal não devem trocar o canal.
+5. Confira que a busca, a biblioteca IPTV e o retorno do player continuam funcionando. Validação de APK/assinatura é separada da homologação física na TCL.
