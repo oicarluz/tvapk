@@ -179,14 +179,14 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
             t=t.replace(a,b,1)
         native("PICK_FROM = 9, WATCH_APPS = 10;", "PICK_FROM = 9, WATCH_APPS = 10, CAJUZ_IPTV = 11;")
         native("case MAIN: return 9;", "case MAIN: return 10;\n                case CAJUZ_IPTV: return 10;")
-        native('Ui.tr("Sleep Timer"), Ui.tr("TV Settings")};','Ui.tr("Sleep Timer"), Ui.tr("TV Settings"), "IPTV"};')
-        native('Ui.tr("Remote Buttons"), Ui.tr("Sleep Timer"), Ui.tr("TV Settings")};','Ui.tr("Remote Buttons"), Ui.tr("Sleep Timer"), Ui.tr("TV Settings"), "IPTV"};')
+        native('Ui.tr("Sleep Timer"), Ui.tr("TV Settings")};','Ui.tr("Sleep Timer"), Ui.tr("TV Settings"), "Canais e listas"};')
+        native('Ui.tr("Remote Buttons"), Ui.tr("Sleep Timer"), Ui.tr("TV Settings")};','Ui.tr("Remote Buttons"), Ui.tr("Sleep Timer"), Ui.tr("TV Settings"), "Canais e listas"};')
         native('String[] values = {working ? "" : mode, Ui.tr("Preview"), "", "", "", "", "", "", ""};','String[] values = {working ? "" : mode, Ui.tr("Preview"), "", "", "", "", "", "", "", ""};')
         native('if (screen == MAIN) {','if (screen == MAIN || screen == CAJUZ_IPTV) {')
         native('case HOME_CHOICE: {','case CAJUZ_IPTV: return iptvLabels()[row]+", "+iptvValues()[row];\n                case HOME_CHOICE: {')
         native('if (screen == MAIN) drawMain(c, seconds);','if (screen == CAJUZ_IPTV) drawIptv(c); else if (screen == MAIN) drawMain(c, seconds);')
         native('        private void drawMain(Canvas c, float seconds) {','''        private String[] iptvLabels() {
-            return new String[]{"Listas IPTV","Gerenciar canais","Favoritos","Guia de programação","Som na Home","Trocar fonte ao falhar","Proporção da imagem","Atualização EPG","Configurar pelo celular","Backup IPTV"};
+            return new String[]{"Listas","Visibilidade","Favoritos","Guia (EPG)","Som na Home","Trocar fonte ao falhar","Proporção da imagem","Atualização EPG","Configurar pelo celular","Backup IPTV"};
         }
 
         private String[] iptvValues() {
@@ -196,7 +196,7 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
 
         private void drawIptv(Canvas c) {
             String[] labels=iptvLabels(),values=iptvValues();
-            c.drawText("IPTV",LIST_X*k+30*k,(MAIN_TOP-22)*k,header);
+            c.drawText("Canais e listas",LIST_X*k+30*k,(MAIN_TOP-22)*k,header);
             for(int i=0;i<labels.length;i++){
                 float y=(MAIN_TOP+i*(ROW_H+MAIN_GAP))*k;
                 rowRect.set(LIST_X*k,y,LIST_R*k,y+ROW_H*k);

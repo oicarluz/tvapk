@@ -55,3 +55,13 @@ Não publicar como versão estável antes de resolver pendências críticas.
 - Ao voltar de A, reencontrar A selecionado dentro dos Recentes. Voltar uma vez foca a pasta; novamente foca o atalho de origem. Repetir pelo topo e pelo card Todos os apps.
 - Fechar a gaveta durante o carregamento e reabri-la normalmente: não deve entrar sozinho nos Recentes.
 - O histórico é local e mostra apenas aberturas pelo Cajuz. A ordem da fileira, os fixados, a busca e o player não devem mudar. Nenhum atalho novo na Home.
+
+## Listas IPTV · 1.4.1-alpha6 (build 37)
+
+1. Abrir Configurações → Canais e listas → Listas. Cada linha contém o estado e a quantidade de canais da fonte.
+2. Abrir duas listas diferentes pelo controle (OK abre detalhes, não muda o estado). Ativar ambas, se apropriado para a biblioteca de teste, e verificar se continuam ativas. Apertar Voltar de cada detalhe deve focar a mesma lista.
+3. Na última lista ativa, selecionar Desativar. O foco inicial deve ficar em Manter ativa. Usar Voltar para cancelar. Confirmar num ambiente de teste, conferir o aviso de nenhuma ativa e reativar sem reimportar.
+4. Abrir Renomear ou Editar link; digitar e cancelar. Nome/link e seleções não devem mudar. Testar Adicionar por link e pelo seletor, e conferir retorno.
+5. Voltar até Configurações e a Home, conferindo o foco no atalho de origem. Conferir Visibilidade, Guia e Backup existentes (fora da migração) e o player. Repetir a homologação dos Recentes da alpha5.
+
+Revisão: tentar ativar uma fonte vazia com link inválido não deve ativá-la. Voltar do teclado/seletor sem confirmar deve devolver o foco ao controle de origem. Ao remover uma fonte de teste, o foco deve ir para a vizinha, ou para Adicionar lista quando não restar nenhuma.
