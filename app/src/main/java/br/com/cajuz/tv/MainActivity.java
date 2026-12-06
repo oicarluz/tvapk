@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
   static class Programme {String title,desc; long start,end;}
   static class Parsed {ArrayList<Channel> channels=new ArrayList<>();String epg="";}
   int d(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
-  @Override public void onCreate(Bundle b){super.onCreate(b); Ui.init(this); applyNativeTheme(); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); load(); seedDefaults(); seedRequestedLists(); migrateIdentity(); ensureChannelNumbers(); String requested=getIntent().getStringExtra("cajuz_tab");if(requested!=null)tab=requested;if(tab.equals("Início"))tab="Ao vivo";if(tab.equals("Visibilidade")||tab.equals("Ocultos")){resetVisibility(tab.equals("Ocultos")?"Ocultos":"Todos");vOnlyFavorites=getIntent().getBooleanExtra("bulk_favorites",false);vActiveOnly=vOnlyFavorites;}show(); String requestedChannel=getIntent().getStringExtra("cajuz_channel");if(requestedChannel!=null){outer:for(Source source:sources)if(source.enabled)for(Channel c:source.channels)if((requestedChannel.equals(c.key())||requestedChannel.equals(ChannelIdentity.key(c)))&&!isHidden(c)){play(c);break outer;}} if(handlePhoneRequest()||tab.equals("Backup")||tab.equals("Visibilidade")||tab.equals("Ocultos"))return; refreshAllEpg(false); for(Source source:sources){if(source.enabled && source.channels.isEmpty() && http(source.url)){importList(source.url,null,source);break;}}}
+  @Override public void onCreate(Bundle b){super.onCreate(b); Ui.init(this); applyNativeTheme(); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); load(); seedDefaults(); seedRequestedLists(); migrateIdentity(); ensureChannelNumbers(); String requested=getIntent().getStringExtra("cajuz_tab");if(requested!=null)tab=requested;if(tab.equals("Buscar")){openSearchHome();return;}if(tab.equals("Início"))tab="Ao vivo";if(tab.equals("Visibilidade")||tab.equals("Ocultos")){resetVisibility(tab.equals("Ocultos")?"Ocultos":"Todos");vOnlyFavorites=getIntent().getBooleanExtra("bulk_favorites",false);vActiveOnly=vOnlyFavorites;}show(); String requestedChannel=getIntent().getStringExtra("cajuz_channel");if(requestedChannel!=null){outer:for(Source source:sources)if(source.enabled)for(Channel c:source.channels)if((requestedChannel.equals(c.key())||requestedChannel.equals(ChannelIdentity.key(c)))&&!isHidden(c)){play(c);break outer;}} if(handlePhoneRequest()||tab.equals("Backup")||tab.equals("Visibilidade")||tab.equals("Ocultos"))return; refreshAllEpg(false); for(Source source:sources){if(source.enabled && source.channels.isEmpty() && http(source.url)){importList(source.url,null,source);break;}}}
   boolean handlePhoneRequest(){
     Intent i=getIntent();String action=i.getStringExtra("phone_action");if(action==null)return false;i.removeExtra("phone_action");
     String value=i.getStringExtra("phone_value"),id=i.getStringExtra("phone_id"),mode=i.getStringExtra("phone_mode");
@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
       TextView section=text("IPTV",20,GRAY);section.setTypeface(null,Typeface.BOLD);add(header,section,-2,44);
     }else{
       for(String n:new String[]{"Ao vivo","Favoritos","Guia","Buscar"}){
-        TextView item=button(n,()->{selected.clear();tab=n;query="";listFilter="";categoryPage=0;show();});
+        TextView item=button(n,()->{if(n.equals("Buscar")){openSearchHome();return;}selected.clear();tab=n;query="";listFilter="";categoryPage=0;show();});
         if(n.equals(tab))item.setTypeface(null,Typeface.BOLD);
         weighted(header,item);
       }
@@ -299,6 +299,7 @@ public class MainActivity extends Activity {
   ArrayList<Channel> alternatives(Channel c){ArrayList<Channel> out=new ArrayList<>();String id=ChannelIdentity.key(c);for(Source src:sources)if(src.enabled)for(Channel x:src.channels)if(ChannelIdentity.key(x).equals(id)&&!isHidden(x)&&http(x.url))out.add(x);return ChannelIdentity.order(this,out);}
   String sourceName(Channel c){for(Source src:sources)if(src.id.equals(c.source))return src.name;return "Lista";}
   void sourceOptions(Channel c){ArrayList<Channel> choices=alternatives(c);if(choices.isEmpty()){toast("Nenhuma fonte ativa");return;}ArrayList<String> names=new ArrayList<>();names.add("Automático · melhor qualidade identificada");for(Channel x:choices)names.add(sourceName(x)+" · "+ChannelIdentity.qualityLabel(x)+" · "+x.name);CajuzDesign.dialog(this).setTitle("Fonte preferida").setItems(names.toArray(new String[0]),(di,i)->{ChannelIdentity.prefer(this,c,i==0?null:choices.get(i-1));show();}).show();}
+  void openSearchHome(){startActivity(new Intent(this,HomeActivity.class).putExtra("cajuz_open_search",true));finish();}
   void play(Channel c){
     if(isFinishing()||isDestroyed())return;
     for(Source source:sources)if(source.id.equals(c.source)&&!source.enabled){toast("Lista desativada");return;}
