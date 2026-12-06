@@ -89,3 +89,10 @@ Revisão: tentar ativar uma fonte vazia com link inválido não deve ativá-la. 
 - Conferir um arquivo não altera a biblioteca. Em Restaurar deste arquivo, confirme que Manter dados atuais tem o primeiro foco. Pressione OK ou Voltar nesse estado e confira que a seleção retorna a Restaurar deste arquivo, sem aplicar nada.
 - Teste restauração efetiva apenas em um perfil descartável, com dados sintéticos. Nunca use uma biblioteca de produção para homologar.
 - A data de exportação indica que a escrita foi concluída neste dispositivo. Não garante que o arquivo continua no lugar nem que foi conferido.
+
+## Retorno do player · 1.4.1-alpha10 (build 41)
+
+- Abra tela cheia a partir do terceiro favorito. Volte usando a tecla e depois o botão Voltar do player. O foco deve voltar ao favorito original, inclusive após zapear. Com controles abertos, a tecla Voltar primeiro fecha os controles.
+- Na Busca e na Biblioteca da Home, aplique filtros, abra um resultado depois da primeira fileira e volte. Os filtros e o canal de origem continuam selecionados. Uma segunda volta fecha a sobreposição.
+- Em perfil de teste e com dados sintéticos, retire o canal original durante uma atualização. A tela deve explicar a indisponibilidade e levar o foco a uma ação segura, sem abrir outro canal automaticamente.
+- Teste os números do controle durante a reprodução, o retorno de diálogos e a gaveta novamente. Não confunda aprovação no CI com o teste na TCL.
