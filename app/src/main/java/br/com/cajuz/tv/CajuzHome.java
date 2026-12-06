@@ -123,6 +123,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
         final int gen=++channelGeneration;
         channelReader.execute(()->{
             ArrayList<MainActivity.Channel> list=new ArrayList<>(), fav=new ArrayList<>(), numbered=new ArrayList<>();
+            Map<String,String> sourceLabels=new HashMap<>();
             try{
                 android.util.AtomicFile f=new android.util.AtomicFile(new java.io.File(activity.getFilesDir(),"library.json"));
                 org.json.JSONObject root=new org.json.JSONObject(new String(f.readFully(),java.nio.charset.StandardCharsets.UTF_8));
@@ -130,6 +131,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
                 org.json.JSONArray sources=root.optJSONArray("sources");
                 if(sources!=null)for(int i=0;i<sources.length();i++){
                     org.json.JSONObject src=sources.getJSONObject(i);boolean enabled=src.optBoolean("enabled",true);
+                    sourceLabels.put(src.optString("id"),src.optString("name",src.optString("id")));
                     org.json.JSONArray cs=src.optJSONArray("channels");if(cs==null)continue;
                     for(int j=0;j<cs.length();j++){
                         MainActivity.Channel c=LivePreview.decode(src,cs.getJSONObject(j));numbered.add(c);
@@ -140,7 +142,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             }catch(Exception ignored){}
             ChannelNumbers.ensure(activity,numbered);
             final List<MainActivity.Channel> result=ChannelIdentity.collapse(activity,list),favorites=FavoriteOrder.sort(activity,ChannelIdentity.collapse(activity,fav));
-            final ChannelIndex index=new ChannelIndex(list,result,c->ChannelNumbers.number(activity,c));
+            final ChannelIndex index=new ChannelIndex(list,result,c->ChannelNumbers.number(activity,c),sourceLabels);
             handler.post(()->{if(dead||!active||gen!=channelGeneration)return;channels=result;favChannels=favorites;channelIndex=index;channelLibraryReady=true;if(section.equals("Início"))refreshTv();else if(tvSection())scheduleRefresh();});
         });
     }
