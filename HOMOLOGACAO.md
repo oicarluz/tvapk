@@ -73,3 +73,11 @@ Revisão: tentar ativar uma fonte vazia com link inválido não deve ativá-la. 
 - OK em um canal abre opções, sem mudar nada. Escolher Ocultar (ou Reexibir) explicitamente. Em Todos, o foco volta ao mesmo canal; se ele saiu do recorte escolhido, fica em um vizinho. Desfazer deve recompor a regra/visibilidade anterior.
 - Segurar OK para iniciar seleção ou usar Selecionar em lote. Cancelar a confirmação não deve alterar canais. Ao confirmar, confira que favoritos, números e guias permanecem.
 - Alterar regra de país/categoria de teste: a prévia deve indicar os canais abrangidos e uma exceção individual deve permanecer. Voltar uma vez encerra a seleção em lote; voltar novamente retorna à tela anterior.
+
+## Administração do Guia e gaveta · 1.4.1-alpha8 (build 39)
+
+- Abrir Configurações → Canais e listas → Guia (EPG). Conferir a situação da fonte compartilhada e das fontes por lista, incluindo uma sem guia; nenhum link privado aparece na tela inicial.
+- Entrar em uma fonte, abrir e cancelar o teclado ou seletor. O foco deve voltar à ação usada. Voltar do detalhe deve preservar a fonte escolhida.
+- Alternar intervalo, voltar à tela e confirmar a preferência. Com dados de teste, atualizar uma fonte válida e confirmar a hora de atualização; se o próximo link falhar, o último guia válido deve permanecer.
+- Abrir Ver programação e voltar à tela do Guia; conferir associação e horários no player sem alterar listas, números, favoritos ou regras de visibilidade.
+- Na raiz da gaveta, conferir 0, 1 e mais de um recente; a pasta normal não muda e o selo Fixado deve continuar só nos apps fixados. Repetir os dois retornos de foco com controle.

@@ -223,7 +223,7 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
             else if(focus==7){String v=CajuzPrefs.get(c,"epgHours","6");CajuzPrefs.set(c,"epgHours",v.equals("3")?"6":v.equals("6")?"12":v.equals("12")?"24":"3");}
             else {
                 if(focus==8){activity.openCajuzPhone();return;}
-                String[] tabs={"Listas","Visibilidade","Favoritos","Guia","","","","","","Backup"};
+                String[] tabs={"Listas","Visibilidade","Favoritos","GuiaConfig","","","","","","Backup"};
                 activity.startActivity(new Intent(activity,MainActivity.class).putExtra("cajuz_tab",tabs[focus]).putExtra("from_settings",true));
             }
             invalidate();spoken.focusMoved();
