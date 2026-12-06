@@ -358,7 +358,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     }
     private fun editSearch(){
         val input=CajuzDesign.editText(activity).apply{
-            isSingleLine=true;setText(filters.query);setSelection(text.length)
+            isSingleLine=true;setText(this@TvHomeView.filters.query);setSelection(text.length)
             hint="Nome ou número do canal";imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
         }
         val dialog=CajuzDesign.dialog(activity).setTitle("Buscar canais").setView(input)
