@@ -46,7 +46,11 @@ import androidx.compose.ui.unit.sp
  * - Focus: the existing FocusCard (scale 1.06 + rim, TvTokens), driven by
  *   TvHomeView's D-pad state — this file draws only, it owns no keys.
  * - Opening: HomeApps.open(), the same call the shelf uses (it also
- *   records Recent.note() for the future Recents work, M03).
+ *   records Recent.note(), the source of the Recents folder, M03).
+ * - Recents: the first cell is a Recents folder (RecentsList.KEY); its
+ *   children are the apps opened from Cajuz, newest first, built by
+ *   RecentsList from Recent.keys(). Returning from an app opened there
+ *   reopens the drawer at Recents, focused on that app by package.
  * - Pinning: long OK / MENU is handled by TvHomeView (toggleShelf
  *   semantics); this file only shows the "Fixado" badge for pinned apps.
  *
@@ -66,7 +70,9 @@ internal fun AppsDrawer(
     topRow: Int,
     pinned: Set<String>,
     loading: Boolean,
-    banner: (String) -> Bitmap?
+    banner: (String) -> Bitmap?,
+    helpText: String? = null,
+    emptyText: String? = null
 ) {
     val p = LocalGlass.current
     val gridState = rememberLazyGridState()
@@ -93,7 +99,7 @@ internal fun AppsDrawer(
             )
             Spacer(Modifier.height(24.dp))
             if (items.isEmpty()) {
-                Label(if (loading) "Carregando aplicativos…" else "Nenhum aplicativo disponível.", size = 20.sp, color = p.secondary)
+                Label(if (loading) "Carregando aplicativos…" else emptyText ?: "Nenhum aplicativo disponível.", size = 20.sp, color = p.secondary)
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(AppsDrawerNavigation.COLUMNS),
@@ -129,7 +135,7 @@ internal fun AppsDrawer(
             }
             Spacer(Modifier.height(16.dp))
             Label(
-                "OK abre  ·  Segurar OK fixa no menu  ·  Voltar fecha",
+                helpText ?: "OK abre  ·  Segurar OK fixa no menu  ·  Voltar fecha",
                 size = 18.sp,
                 color = p.secondary
             )
