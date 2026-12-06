@@ -13,7 +13,7 @@ final class IptvListNavigation {
     void confirm(boolean removal){page=removal?Page.CONFIRM_REMOVE:Page.CONFIRM_DISABLE;focus="action:cancel";}
     static boolean lastActive(boolean enabled,int count){return enabled&&count==1;}
     void imported(String id){if(page==Page.ADD){page=Page.LIST;focus=sourceKey(id);}}
-    void removed(){page=Page.LIST;sourceId=null;focus=ADD;}
+    void removed(String neighborId){page=Page.LIST;sourceId=null;focus=neighborId==null?ADD:sourceKey(neighborId);}
     boolean back(){
         switch(page){
             case SOURCE: page=Page.LIST;focus=sourceKey(sourceId);sourceId=null;return true;

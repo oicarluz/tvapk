@@ -63,3 +63,5 @@ Não publicar como versão estável antes de resolver pendências críticas.
 3. Na última lista ativa, selecionar Desativar. O foco inicial deve ficar em Manter ativa. Usar Voltar para cancelar. Confirmar num ambiente de teste, conferir o aviso de nenhuma ativa e reativar sem reimportar.
 4. Abrir Renomear ou Editar link; digitar e cancelar. Nome/link e seleções não devem mudar. Testar Adicionar por link e pelo seletor, e conferir retorno.
 5. Voltar até Configurações e a Home, conferindo o foco no atalho de origem. Conferir Visibilidade, Guia e Backup existentes (fora da migração) e o player. Repetir a homologação dos Recentes da alpha5.
+
+Revisão: tentar ativar uma fonte vazia com link inválido não deve ativá-la. Voltar do teclado/seletor sem confirmar deve devolver o foco ao controle de origem. Ao remover uma fonte de teste, o foco deve ir para a vizinha, ou para Adicionar lista quando não restar nenhuma.

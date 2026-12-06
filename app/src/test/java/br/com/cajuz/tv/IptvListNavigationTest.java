@@ -25,4 +25,10 @@ public class IptvListNavigationTest {
     n.add();n.imported("new");assertEquals("source:new",n.focus);
     n.guide();assertTrue(n.back());assertEquals(IptvListNavigation.SHARED,n.focus);
  }
+ @Test public void removalRestoresNeighborOrAddsWhenEmpty(){
+    IptvListNavigation n=new IptvListNavigation();n.open("first");n.confirm(true);n.removed("second");
+    assertEquals("source:second",n.focus);
+    n.open("second");n.confirm(true);n.removed(null);
+    assertEquals(IptvListNavigation.ADD,n.focus);
+ }
 }

@@ -24,6 +24,18 @@ final class IptvListsScreen {
 
     IptvListsScreen(MainActivity owner){a=owner;}
     void imported(String id){nav.imported(id);}
+    void restoreFocus(){
+        for(View row:rows)if(nav.focus!=null&&nav.focus.equals(row.getTag())){
+            row.post(()->{if(row.isAttachedToWindow())row.requestFocus();});return;
+        }
+    }
+    private void removeSelected(){
+        MainActivity.Source item=source();if(item==null)return;
+        int i=a.sources.indexOf(item);
+        if(!a.removeList(item))return;
+        String neighbor=a.sources.isEmpty()?null:a.sources.get(Math.min(i,a.sources.size()-1)).id;
+        nav.removed(neighbor);render();
+    }
     boolean back(){if(!nav.back())return false;render();return true;}
     private int dp(int n){return CajuzDesign.dp(a,n);}
     private MainActivity.Source source(){
@@ -40,7 +52,7 @@ final class IptvListsScreen {
     }
     void render(){
         if(a.isFinishing()||a.isDestroyed())return;
-        if(nav.sourceId!=null&&source()==null)nav.removed();
+        if(nav.sourceId!=null&&source()==null)nav.removed(null);
         preferred=null;rows.clear();palette=CajuzDesign.palette(a);
         LinearLayout root=a.column();root.setBackgroundColor(palette.base);
         root.setGravity(Gravity.CENTER_HORIZONTAL);root.setPadding(dp(44),dp(22),dp(44),dp(18));
@@ -80,7 +92,7 @@ final class IptvListsScreen {
             case CONFIRM_REMOVE:
                 label(body,"A lista “"+source().name+"” será excluída deste aparelho. Para preservar a lista, use Desativar.",16,palette.secondary,12);
                 row("action:cancel","Cancelar","",()->back());
-                row("action:confirm","Remover definitivamente","",()->{MainActivity.Source s=source();if(s!=null&&a.removeList(s)){nav.removed();render();}});
+                row("action:confirm","Remover definitivamente","",this::removeSelected);
                 break;
         }
         row("action:back","Voltar","",a::onBackPressed);
@@ -106,7 +118,8 @@ final class IptvListsScreen {
     }
     private void details(MainActivity.Source s){
         label(body,(s.enabled?"Ativa":"Inativa")+"  ·  "+count(s.channels.size(),"canal","canais"),16,palette.secondary,12);
-        row(IptvListNavigation.TOGGLE,s.enabled?"Desativar lista":"Ativar lista",s.enabled?"Mantém os dados da fonte":"Inclui os canais desta fonte",()->{
+        boolean activating=s.id.equals(a.activatingSourceId);
+        row(IptvListNavigation.TOGGLE,activating?"Ativando lista…":s.enabled?"Desativar lista":"Ativar lista",activating?"Importando canais":s.enabled?"Mantém os dados da fonte":"Inclui os canais desta fonte",()->{
             if(a.busy){a.toast("Aguarde a importação");return;}
             if(IptvListNavigation.lastActive(s.enabled,activeCount())){nav.confirm(false);render();return;}
             if(a.setListEnabled(s,!s.enabled)){nav.focus=IptvListNavigation.TOGGLE;render();}
@@ -121,7 +134,7 @@ final class IptvListsScreen {
         row("action:remove","Remover lista","Exclui a fonte deste aparelho",()->{nav.confirm(true);render();});
     }
     private void row(String key,String title,String subtitle,Runnable click){
-        LinearLayout row=a.column();row.setId(View.generateViewId());row.setPadding(dp(18),dp(8),dp(18),dp(8));
+        LinearLayout row=a.column();row.setId(View.generateViewId());row.setTag(key);row.setPadding(dp(18),dp(8),dp(18),dp(8));
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setBackground(CajuzDesign.cardStates(a,palette,false));
         row.setFocusable(true);row.setClickable(true);

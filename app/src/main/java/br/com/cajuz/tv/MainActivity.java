@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
   String targetEpg="";
   boolean busy=false;
   IptvListsScreen iptvLists;
+  String activatingSourceId;
   final Handler handler=new Handler(Looper.getMainLooper());
   static class Channel { String name="", id="", group="", logo="", url="", source="", country=""; int number=0; String key(){return source+"|"+(id.isEmpty()?name+"|"+url:id);} String stableKey(){return id.isEmpty()?source+"|name:"+name.trim().toLowerCase(Locale.ROOT)+"|"+group.trim().toLowerCase(Locale.ROOT):key();} }
   static class Source {boolean enabled=true; String id,name,url="",epg=""; ArrayList<Channel> channels=new ArrayList<>();}
@@ -247,16 +248,16 @@ public class MainActivity extends Activity {
         new File(getFilesDir(),"epg-"+EpgStore.SHARED).delete();
         if(!url.isEmpty())loadGuide(EpgStore.SHARED,url,null,true);
         show();
-      }).show();
+      }).show().setOnDismissListener(dialog->restoreIptvListFocus());
   }
   boolean setListEnabled(Source s,boolean enabled){
     if(busy){toast("Aguarde a importação");return false;}
     if(!sources.contains(s))return false;
     boolean old=s.enabled;if(old==enabled)return true;
+    if(enabled&&s.channels.isEmpty()&&http(s.url)){importList(s.url,null,s,true);return false;}
     s.enabled=enabled;
     if(!save()){s.enabled=old;return false;}
-    if(enabled&&s.channels.isEmpty()&&http(s.url))importList(s.url,null,s);
-    else if(enabled)refreshEpg(s,false);
+    if(enabled)refreshEpg(s,false);
     toast(enabled?"Lista ativada":"Lista desativada");
     return true;
   }
@@ -306,15 +307,66 @@ public class MainActivity extends Activity {
   }
   interface Got{void value(String s);}
 
-  void ask(String title,String value,Got got){EditText e=CajuzDesign.editText(this);e.setSingleLine(true);if(value.startsWith("https://…"))e.setHint(value);else e.setText(value);CajuzDesign.dialog(this).setTitle(title).setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",(di,i)->{String v=e.getText().toString().trim();if(!v.isEmpty())got.value(v);}).show();}
+  void restoreIptvListFocus(){
+    if(tab.equals("Listas")&&iptvLists!=null&&!isFinishing()&&!isDestroyed())iptvLists.restoreFocus();
+  }
+  void ask(String title,String value,Got got){
+    EditText e=CajuzDesign.editText(this);e.setSingleLine(true);
+    if(value.startsWith("https://…"))e.setHint(value);else e.setText(value);
+    CajuzDesign.dialog(this).setTitle(title).setView(e).setNegativeButton("Cancelar",null)
+      .setPositiveButton("Salvar",(di,i)->{String v=e.getText().toString().trim();if(!v.isEmpty())got.value(v);})
+      .show().setOnDismissListener(di->restoreIptvListFocus());
+  }
   void pick(int code){try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,code);}catch(ActivityNotFoundException e){toast("Esta TV não possui seletor de arquivos. Use a opção por link.");}}
-  @Override protected void onActivityResult(int r,int code,Intent data){super.onActivityResult(r,code,data);if(code!=RESULT_OK||data==null||data.getData()==null)return;Uri u=data.getData();if(r==EXPORT_BACKUP){exportBackup(u);return;}if(r==IMPORT_BACKUP){importBackup(u);return;}if(r==PICK_M3U)importList("",u,null);if(r==PICK_EPG){for(Source s:sources)if(s.id.equals(targetEpg)){readEpg(s,u,true);break;}}}
+  @Override protected void onActivityResult(int r,int code,Intent data){super.onActivityResult(r,code,data);if(r==PICK_M3U||r==PICK_EPG)restoreIptvListFocus();if(code!=RESULT_OK||data==null||data.getData()==null)return;Uri u=data.getData();if(r==EXPORT_BACKUP){exportBackup(u);return;}if(r==IMPORT_BACKUP){importBackup(u);return;}if(r==PICK_M3U)importList("",u,null);if(r==PICK_EPG){for(Source s:sources)if(s.id.equals(targetEpg)){readEpg(s,u,true);break;}}}
   void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
   static boolean http(String s){return s!=null&&(s.startsWith("http://")||s.startsWith("https://"));}
   InputStream open(String url)throws IOException{if(!http(url))throw new IOException("URL inválida");URLConnection c=new URL(url).openConnection();c.setConnectTimeout(15000);c.setReadTimeout(25000);c.setRequestProperty("User-Agent","CajuzTV/0.1");return c.getInputStream();}
   static byte[] readBytes(InputStream in,int max)throws IOException{ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(b.size()+n>max)throw new IOException("Arquivo excede o limite");b.write(buf,0,n);}return b.toByteArray();}
   static InputStream gzip(InputStream i)throws IOException{PushbackInputStream p=new PushbackInputStream(i,2);byte[] a=new byte[2];int n=p.read(a);if(n>0)p.unread(a,0,n);return n==2&&(a[0]&255)==31&&(a[1]&255)==139?new GZIPInputStream(p):p;}
-  void importList(String url,Uri file,Source old){if(busy){toast("Uma importação está em andamento");return;}if(file==null&&!http(url)){toast("Use um link HTTP ou HTTPS");return;}busy=true;toast("Importando lista…");io.execute(()->{try(InputStream raw=file!=null?getContentResolver().openInputStream(file):open(url);InputStream in=gzip(raw)){String id=old==null?UUID.randomUUID().toString():old.id;Parsed p=parseReader(new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8),32768),id,url);if(p.channels.isEmpty())throw new IOException("Nenhum canal M3U válido");runOnUiThread(()->{busy=false;if(isFinishing()||isDestroyed()||(old!=null&&!sources.contains(old)))return;Source s=old==null?new Source():old;if(old==null){s.id=id;s.name="Lista "+(sources.size()+1);sources.add(s);}if(old!=null){migrateIdentity();}s.url=url;s.channels=p.channels;ensureChannelNumbers();if(s.epg.isEmpty())s.epg=p.epg;save();tab="Listas";if(old==null&&iptvLists!=null)iptvLists.imported(s.id);show();toast(p.channels.size()+" canais importados");if(!s.epg.isEmpty())refreshEpg(s,false);});}catch(Exception e){runOnUiThread(()->{busy=false;toast("Não foi possível importar a lista. Verifique o endereço ou arquivo.");});}});}
+  void importList(String url,Uri file,Source old){importList(url,file,old,false);}
+  void importList(String url,Uri file,Source old,boolean activateOnSuccess){
+    if(busy){toast("Uma importação está em andamento");return;}
+    if(file==null&&!http(url)){toast("Use um link HTTP ou HTTPS");restoreIptvListFocus();return;}
+    busy=true;
+    if(activateOnSuccess&&old!=null){activatingSourceId=old.id;show();}
+    toast("Importando lista…");
+    io.execute(()->{
+      try(InputStream raw=file!=null?getContentResolver().openInputStream(file):open(url);InputStream in=gzip(raw)){
+        String id=old==null?UUID.randomUUID().toString():old.id;
+        Parsed p=parseReader(new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8),32768),id,url);
+        if(p.channels.isEmpty())throw new IOException("Nenhum canal M3U válido");
+        runOnUiThread(()->{
+          busy=false;activatingSourceId=null;
+          if(isFinishing()||isDestroyed()||(old!=null&&!sources.contains(old)))return;
+          Source s=old==null?new Source():old;
+          if(old==null){s.id=id;s.name="Lista "+(sources.size()+1);sources.add(s);}else migrateIdentity();
+          String beforeUrl=s.url,beforeEpg=s.epg;
+          ArrayList<Channel> beforeChannels=s.channels;
+          boolean beforeEnabled=s.enabled;
+          s.url=url;s.channels=p.channels;ensureChannelNumbers();
+          if(s.epg.isEmpty())s.epg=p.epg;
+          if(activateOnSuccess)s.enabled=true;
+          if(!save()){
+            if(old==null)sources.remove(s);
+            else{s.url=beforeUrl;s.epg=beforeEpg;s.channels=beforeChannels;s.enabled=beforeEnabled;}
+            if(tab.equals("Listas"))show();return;
+          }
+          tab="Listas";if(old==null&&iptvLists!=null)iptvLists.imported(s.id);
+          show();toast(p.channels.size()+" canais importados");
+          if(!s.epg.isEmpty())refreshEpg(s,false);
+        });
+      }catch(Exception e){
+        runOnUiThread(()->{
+          busy=false;activatingSourceId=null;
+          if(isFinishing()||isDestroyed())return;
+          if(activateOnSuccess&&tab.equals("Listas"))show();
+          toast(activateOnSuccess?"A lista não foi ativada. Confira o link ou tente de novo.":"Não foi possível importar a lista. Verifique o endereço ou arquivo.");
+          restoreIptvListFocus();
+        });
+      }
+    });
+  }
   static String attr(String s,String name){Matcher m=Pattern.compile("(?:^|\\s)"+Pattern.quote(name)+"\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s,]+))",Pattern.CASE_INSENSITIVE).matcher(s);if(!m.find())return "";return m.group(1)!=null?m.group(1):m.group(2)!=null?m.group(2):m.group(3);}
   static int comma(String s){boolean q=false;for(int i=0;i<s.length();i++){char c=s.charAt(i);if(c=='"')q=!q;else if(c==','&&!q)return i;}return -1;}
   static Parsed parse(String body,String id,String base){try{return parseReader(new BufferedReader(new StringReader(body)),id,base);}catch(IOException e){throw new IllegalArgumentException(e);}}
