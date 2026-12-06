@@ -1,6 +1,6 @@
 # Cajuz TV: compilação, assinatura e instalação
 
-Pacote: `br.com.cajuz.tv`. Android 8.0+ (API 26). Candidata deste PR: `1.4.1-alpha3`, build 34. O APK de teste deve ser uma compilação release assinada, nunca uma compilação debug.
+Pacote: `br.com.cajuz.tv`. Android 8.0+ (API 26). Candidata deste PR: `1.4.1-alpha4`, build 35. O APK de teste deve ser uma compilação release assinada, nunca uma compilação debug.
 
 ## Compilar e assinar
 
@@ -10,7 +10,7 @@ O único secret usado pelo workflow é `CAJUZ_TV_SIGNING_CONFIG`. O proprietári
 
 ## Atualizar na TV
 
-Uma atualização por cima exige o mesmo pacote, o mesmo certificado e um código de versão superior. A alpha3 foi verificada com o mesmo certificado da alpha2 (build 33). Instale por cima da alpha2 assinada; não desinstale para corrigir um erro genérico de instalação. Se o Android informar conflito de assinatura, confirme primeiro qual APK já está instalado. Faça e valide um backup pelo menu de IPTV antes de qualquer remoção. O backup deve permanecer privado: URLs de listas podem conter credenciais.
+Uma atualização por cima exige o mesmo pacote, o mesmo certificado e um código de versão superior. A alpha3 assinada usa o mesmo certificado verificado da alpha2. Para atualizar, use apenas uma alpha4 assinada com esse certificado; não desinstale para corrigir um erro genérico de instalação. Se o Android informar conflito de assinatura, confirme primeiro qual APK já está instalado. Faça e valide um backup pelo menu de IPTV antes de qualquer remoção. O backup deve permanecer privado: URLs de listas podem conter credenciais.
 
 Mantenha o launcher original disponível para recuperação. Não desative nem remova componentes do sistema para instalar este APK.
 
