@@ -28,6 +28,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - name: Prepare FFmpeg from the Ubuntu runner repository
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -hide_banner -version | sed -n '1p'
       - name: Assemble alpha16 debug and two external fixture apps
         run: |
           set -euo pipefail
@@ -251,7 +259,7 @@ jobs:
           cmp="$pkg/.HomeActivity"
           evidence="$RUNNER_TEMP/cajuz-recents-evidence"
           dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
-          trap 'rc=$?; echo "Recents failed at line $LINENO (exit $rc)"; timeout 8 "$adb" devices -l || true; tail -25 "$RUNNER_TEMP/emulator.log" || true; exit "$rc"' ERR
+          trap 'rc=$?; echo "Playback CI stopped at line $LINENO (exit $rc)"; timeout 8 "$adb" devices -l || true; tail -25 "$RUNNER_TEMP/emulator.log" || true; exit "$rc"' ERR
           install_push() {
             local input="$1" name="$2" package="$3" rc=0
             echo "=== Push-install $name using adb install --no-streaming ==="
