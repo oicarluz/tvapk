@@ -119,8 +119,10 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     private void refreshHomeNow(){if(!active||dead||!tvSection())return;View focused=findFocus();if(focused!=null&&!isInMenu(focused)){Object tag=focused.getTag();if(tag instanceof String){String key=(String)tag;int y=scroll.getScrollY();render(false);View replacement=page.findViewWithTag(key);if(replacement!=null)replacement.requestFocus();scroll.post(()->scroll.scrollTo(0,y));return;}}render(false);}
     boolean isDescendant(View v,View ancestor){for(ViewParent p=v.getParent();p!=null;p=p.getParent())if(p==ancestor)return true;return false;}
     void scheduleRefresh(){handler.removeCallbacks(refreshHome);handler.postDelayed(refreshHome,180);}
-    void loadChannels(){
-        channelLibraryReady=false;if(tvHome!=null)tvHome.beginLibraryLoad();
+    private final Runnable playlistCommitted=()->{if(active&&!dead)loadChannels(channelLibraryReady);};
+    void loadChannels(){loadChannels(false);}
+    private void loadChannels(final boolean keepCurrent){
+        if(!keepCurrent){channelLibraryReady=false;if(tvHome!=null)tvHome.beginLibraryLoad();}
         final int gen=++channelGeneration;
         channelReader.execute(()->{
             ArrayList<MainActivity.Channel> list=new ArrayList<>(), fav=new ArrayList<>(), numbered=new ArrayList<>();
@@ -130,6 +132,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
                 org.json.JSONObject root=new org.json.JSONObject(new String(f.readFully(),java.nio.charset.StandardCharsets.UTF_8));
                 Set<String> hidden=Visibility.readSet(root,"hidden"),groups=Visibility.readSet(root,"hiddenGroups"),countries=Visibility.readSet(root,"hiddenCountries"),favorites=Visibility.readSet(root,"favorites"),shown=Visibility.readSet(root,"shownChannels");
                 org.json.JSONArray sources=root.optJSONArray("sources");
+                if(keepCurrent&&sources==null)return;
                 if(sources!=null)for(int i=0;i<sources.length();i++){
                     org.json.JSONObject src=sources.getJSONObject(i);boolean enabled=src.optBoolean("enabled",true);
                     sourceLabels.put(src.optString("id"),src.optString("name",src.optString("id")));
@@ -140,11 +143,11 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
                         if(favorites.contains(ChannelIdentity.key(c))||favorites.contains(c.key())||favorites.contains(c.stableKey()))fav.add(c);
                     }
                 }
-            }catch(Exception ignored){}
+            }catch(Exception ignored){if(keepCurrent)return;}
             ChannelNumbers.ensure(activity,numbered);
             final List<MainActivity.Channel> result=ChannelIdentity.collapse(activity,list),favorites=FavoriteOrder.sort(activity,ChannelIdentity.collapse(activity,fav));
             final ChannelIndex index=new ChannelIndex(list,result,c->ChannelNumbers.number(activity,c),sourceLabels);
-            handler.post(()->{if(dead||!active||gen!=channelGeneration)return;channels=result;favChannels=favorites;channelIndex=index;channelLibraryReady=true;if(section.equals("Início"))refreshTv();else if(tvSection())scheduleRefresh();});
+            handler.post(()->{if(dead||!active||gen!=channelGeneration)return;channels=result;favChannels=favorites;channelIndex=index;channelLibraryReady=true;if(section.equals("Início")){if(keepCurrent)tvHome.onCommittedLibrary(channels,favChannels,channelIndex);else refreshTv();}else if(tvSection())scheduleRefresh();});
         });
     }
     void channelRail(String title,List<MainActivity.Channel> items,int limit){
@@ -271,7 +274,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     void reset(boolean animated){select("Início");tvHome.resetForHome();}
     boolean homeRemote(KeyEvent e){return section.equals("Início")&&tvHome.onRemote(e);}
     boolean onKey(KeyEvent e){if(homeRemote(e))return true;if(e.getKeyCode()==KeyEvent.KEYCODE_BACK&&!section.equals("Início")){if(e.getAction()==KeyEvent.ACTION_UP){select("Início");}return true;}return false;}
-    void resume(){active=true;startPackageObserver();tvHome.refreshApps(null);rebuildMenu();applyMenuMode();loadChannels();if(section.equals("Início"))tvHome.resume();firstResume=false;}
+    void resume(){active=true;MainActivity.playlistCommitListeners.add(playlistCommitted);startPackageObserver();tvHome.refreshApps(null);rebuildMenu();applyMenuMode();loadChannels();if(section.equals("Início"))tvHome.resume();firstResume=false;}
     void pause(){active=false;MainActivity.playlistCommitListeners.remove(playlistCommitted);channelGeneration++;watchGeneration++;tvHome.pause();handler.removeCallbacks(tick);handler.removeCallbacks(refreshHome);}
     void destroy(){dead=true;stopPackageObserver();pause();tvHome.destroy();channelReader.shutdownNow();logoReader.shutdownNow();watchReader.shutdownNow();watchArt.close();logos.evictAll();handler.removeCallbacksAndMessages(null);if(getViewTreeObserver().isAlive())getViewTreeObserver().removeOnGlobalFocusChangeListener(focusWatcher);recs.removeListener(this);}
     public void onRecs(){if(dead||!active)return;handler.post(()->{if(dead||!active)return;if(section.equals("Início")){refreshTv();return;}if(section.equals("Filmes")||section.equals("Séries")){refreshArtwork();View focused=findFocus();if(!catalogStamp().equals(renderedCatalog)&&(focused==null||isInMenu(focused)||recImages.isEmpty()))render(false);}});}
