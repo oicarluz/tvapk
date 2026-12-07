@@ -62,7 +62,7 @@ jobs:
           p.write_text(src)
           PY
           gradle :app:assembleDebug --stacktrace
-      - name: Boot a disposable official Android TV emulator
+      - name: Boot Android TV and exercise Activity destruction, recreation and fresh intent
         run: |
           set -euo pipefail
           test -c /dev/kvm
@@ -77,30 +77,49 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
           "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          adb="$ANDROID_HOME/platform-tools/adb"
-          timeout 300 "$adb" wait-for-device
-          for i in {1..80}; do
-            if [[ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then
-              "$adb" shell pm list features | grep -E 'android.software.leanback'
-              exit 0
-            fi
-            sleep 3
-          done
-          tail -35 "$RUNNER_TEMP/emulator.log"
-          exit 1
-      - name: Exercise Activity destruction, recreation and fresh intent
-        run: |
-          set -euo pipefail
+          emu_pid=$!
+          trap 'kill "$emu_pid" 2>/dev/null || true' EXIT
           adb="$ANDROID_HOME/platform-tools/adb"
           pkg=br.com.cajuz.tv
           cmp="$pkg/.HomeActivity"
           dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
           trap 'rc=$?; echo "Lifecycle failed at line $LINENO (exit $rc)"; timeout 8 "$adb" devices -l || true; tail -25 "$RUNNER_TEMP/emulator.log" || true; exit "$rc"' ERR
-          echo "=== Check Android TV transport ==="
-          dev get-state
-          dev shell getprop sys.boot_completed
+          echo "=== Wait for stable Android TV transport ==="
+          stable=0
+          for i in {1..90}; do
+            kill -0 "$emu_pid"
+            if [[ "$(timeout 7 "$adb" -s emulator-5554 get-state 2>/dev/null)" == device ]] &&
+               [[ "$(timeout 7 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] &&
+               timeout 7 "$adb" -s emulator-5554 shell pm path android >/dev/null 2>&1; then
+              stable=$((stable+1))
+              if [[ "$stable" -ge 4 ]]; then break; fi
+            else
+              stable=0
+            fi
+            sleep 3
+          done
+          test "$stable" -ge 4
+          timeout 20 "$adb" -s emulator-5554 shell pm list features > "$RUNNER_TEMP/atv-features"
+          grep -x 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"
           echo "=== Install instrumented alpha13 debug ==="
-          timeout --kill-after=5s 120 "$adb" -s emulator-5554 install --no-streaming new/app/build/outputs/apk/debug/app-debug.apk
+          apk=new/app/build/outputs/apk/debug/app-debug.apk
+          install_log="$RUNNER_TEMP/install.txt"
+          install_debug() {
+            timeout --kill-after=5s 120 "$adb" -s emulator-5554 install -r --no-streaming "$apk" 2>&1 | tee "$install_log"
+          }
+          if ! install_debug; then
+            if ! grep -Ei 'offline|device .*not found|read copy response: EOF|connection reset' "$install_log"; then
+              exit 1
+            fi
+            echo 'Transport dropped during install; waiting once for reconnection'
+            timeout 85 "$adb" -s emulator-5554 wait-for-device
+            for i in {1..6}; do
+              dev shell pm path android >/dev/null
+              sleep 2
+            done
+            install_debug
+          fi
+          dev shell pm path "$pkg" | grep -F 'package:'
           echo "=== Write synthetic preferences ==="
           dev shell am force-stop "$pkg"
           dev shell run-as "$pkg" mkdir -p files shared_prefs
@@ -163,5 +182,5 @@ jobs:
                          for entry in events[created:delivered])
           PY
           dev logcat -d -b crash > "$RUNNER_TEMP/cajuz-crashes"
-          ! grep -F "Process: $pkg" "$RUNNER_TEMP/cajuz-crashes"
+          if grep -F "Process: $pkg" "$RUNNER_TEMP/cajuz-crashes"; then exit 1; fi
           echo 'PASS: Home recreated from state, then accepted a fresh search through onNewIntent.'
