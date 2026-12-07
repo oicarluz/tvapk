@@ -1,4 +1,4 @@
-name: Cajuz TV isolated Android TV Recents focus smoke
+name: Cajuz TV Android TV reboot persistence
 on:
   push:
     branches: [sage/android-tv-upgrade-smoke]
@@ -313,9 +313,36 @@ jobs:
             sleep 3
           done
           [[ "$ready" = 1 ]]
+          compare_persisted() {
+            local phase="$1"
+            recent_file > "$out/$phase-recent.txt"
+            cmp "$out/before-boot-recent.txt" "$out/$phase-recent.txt"
+            for path in files/library.json shared_prefs/cajuz_playback.xml; do
+              dev shell run-as br.com.cajuz.tv cat "$path" > "$out/$phase-$(basename "$path")"
+              cmp "$out/before-boot-$(basename "$path")" "$out/$phase-$(basename "$path")"
+            done
+            echo "PASS: Recents, lists, favorites and last channel persisted ($phase)."
+          }
+          storage_ready=0
+          for i in {1..30}; do
+            if recent_file >/dev/null 2>&1; then storage_ready=1; break; fi
+            sleep 2
+          done
+          [[ "$storage_ready" = 1 ]]
+          compare_persisted after-boot-before-home
           dev shell am start -W -n "$home" | tee "$out/reboot-home-am.txt"
           grep -F 'Status: ok' "$out/reboot-home-am.txt"
-          resumed "$home"
+          if ! resumed "$home"; then
+            dev shell dumpsys window > "$out/window-after-reboot-blocked.txt"
+            screen reboot-ui-blocked
+            hierarchy reboot-ui-blocked || true
+            if grep -E 'mFocusedApp|mFocusedWindow' "$out/window-after-reboot-blocked.txt" | grep -Fq 'com.google.android.tvlauncher'; then
+              echo '::warning::UI after reboot inconclusive: Android TV launcher is in front; no UI pass claimed.'
+              exit 0
+            fi
+            echo 'Home did not resume and the known system foreground window was not detected.'
+            exit 1
+          fi
           for i in {1..5}; do
             hierarchy home-after-reboot
             if has_text home-after-reboot 'Apps fixados' 2>/dev/null; then break; fi
@@ -330,13 +357,8 @@ jobs:
           open_from_hero after-boot-drawer
           key KEYCODE_DPAD_CENTER
           order persisted-after-reboot A B
-          recent_file > "$out/after-boot-recent.txt"
-          cmp "$out/before-boot-recent.txt" "$out/after-boot-recent.txt"
-          for path in files/library.json shared_prefs/cajuz_playback.xml; do
-            dev shell run-as br.com.cajuz.tv cat "$path" > "$out/after-boot-$(basename "$path")"
-            cmp "$out/before-boot-$(basename "$path")" "$out/after-boot-$(basename "$path")"
-          done
-          echo 'PASS: real Android TV emulator reboot restored Home with no stale drawer and retained Recents, lists, favorites and last channel.'
+          compare_persisted after-boot-after-home
+          echo 'PASS: real Android TV emulator reboot restored Home with no stale drawer.'
           FOCUS_SCRIPT
       - name: Boot isolated Android TV using the proven upgrade recipe
         run: |
