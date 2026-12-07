@@ -237,7 +237,24 @@ jobs:
           install_push() {
             local input="$1" name="$2" package="$3" rc=0
             echo "=== Push-install $name using adb install --no-streaming ==="
-            timeout --kill-after=5s 120 "$adb" -s emulator-5554 install --no-streaming "$input" > "$evidence/install-$name.txt" 2>&1 || rc=$?
+            local install_pid attempt focus_file
+            timeout --kill-after=5s 120 "$adb" -s emulator-5554 install --no-streaming "$input" > "$evidence/install-$name.txt" 2>&1 &
+            install_pid=$!
+            focus_file="$evidence/during-$name-window.txt"
+            for attempt in {1..16}; do
+              kill -0 "$install_pid" 2>/dev/null || break
+              timeout 5 "$adb" -s emulator-5554 shell dumpsys window > "$focus_file" || true
+              if grep -E 'mCurrentFocus=.*PlayProtectDialogsActivity' "$focus_file"; then
+                echo "Play Protect dialog focused during $name install. Capturing only; no input sent."
+                timeout 12 "$adb" -s emulator-5554 exec-out screencap -p > "$evidence/during-$name-play-protect.png" || true
+                if timeout 18 "$adb" -s emulator-5554 shell uiautomator dump /data/local/tmp/cajuz-install-dialog.xml; then
+                  timeout 7 "$adb" -s emulator-5554 exec-out cat /data/local/tmp/cajuz-install-dialog.xml > "$evidence/during-$name-play-protect.xml" || true
+                fi
+                break
+              fi
+              sleep 3
+            done
+            wait "$install_pid" || rc=$?
             cat "$evidence/install-$name.txt"
             if [[ "$rc" -ne 0 ]] || ! grep -qx 'Success' <(tr -d '\r' < "$evidence/install-$name.txt"); then
               echo "Installer did not report success for $name (exit $rc)"
@@ -253,7 +270,9 @@ jobs:
           grep -F 'Status: ok' "$evidence/canary-am.txt"
           dev shell am force-stop br.com.cajuz.fixture.a
           timeout 25 "$adb" -s emulator-5554 exec-out screencap -p > "$evidence/00-boot.png" || true
-          echo "=== Install alpha13 debug only after canary launch ==="
+          echo "=== Install alpha13 debug after independent canary ==="
+          stat -c "candidate APK bytes=%s" new/app/build/outputs/apk/debug/app-debug.apk
+          sha256sum new/app/build/outputs/apk/debug/app-debug.apk
           install_push new/app/build/outputs/apk/debug/app-debug.apk alpha13 "$pkg"
           echo "=== Write synthetic preferences ==="
           dev shell am force-stop "$pkg"
