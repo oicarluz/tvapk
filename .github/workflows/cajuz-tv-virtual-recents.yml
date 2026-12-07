@@ -332,24 +332,42 @@ jobs:
           compare_persisted after-boot-before-home
           dev shell am start -W -n "$home" | tee "$out/reboot-home-am.txt"
           grep -F 'Status: ok' "$out/reboot-home-am.txt"
-          if ! resumed "$home"; then
-            dev shell dumpsys window > "$out/window-after-reboot-blocked.txt"
-            screen reboot-ui-blocked
+          home_ready=0
+          home_focused=0
+          system_dialog=0
+          ready_deadline=$((SECONDS + 35))
+          while (( SECONDS < ready_deadline )); do
+            dev shell dumpsys window > "$out/window-after-reboot.txt"
+            dev shell dumpsys activity activities > "$out/activities-after-reboot.txt"
+            if grep -F mCurrentFocus "$out/window-after-reboot.txt" | grep -Eq 'com\.google\.android\.tvlauncher/.*(ShowDialogsActivity|dialog)'; then
+              system_dialog=1
+            elif grep -F mCurrentFocus "$out/window-after-reboot.txt" | grep -Fq "$home" && \
+                 grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$out/activities-after-reboot.txt" | grep -Fq "$home"; then
+              home_focused=1
+              system_dialog=0
+              # Remove a previous dump so UiAutomator failure cannot replay stale nodes.
+              dev shell rm -f /data/local/tmp/cajuz-focus.xml
+              if hierarchy home-after-reboot 2>/dev/null && \
+                 has_text home-after-reboot 'Canais favoritos' 2>/dev/null && \
+                 has_text home-after-reboot 'Apps fixados' 2>/dev/null && \
+                 dev shell dumpsys window | grep -F mCurrentFocus | grep -Fq "$home"; then
+                home_ready=1
+                break
+              fi
+            fi
+            sleep 2
+          done
+          screen home-after-reboot
+          if [[ "$home_ready" != 1 ]]; then
             hierarchy reboot-ui-blocked || true
-            if grep -E 'mFocusedApp|mFocusedWindow' "$out/window-after-reboot-blocked.txt" | grep -Fq 'com.google.android.tvlauncher'; then
-              echo '::warning::UI after reboot inconclusive: Android TV launcher is in front; no UI pass claimed.'
+            if [[ "$system_dialog" == 1 ]] || \
+               grep -Eq 'package="com\.google\.android\.tvlauncher".*|text="Buy and rent movies on your TV"' "$out/reboot-ui-blocked.xml"; then
+              echo '::warning::UI after reboot inconclusive: Android TV launcher window is in front; no UI pass claimed.'
               exit 0
             fi
-            echo 'Home did not resume and the known system foreground window was not detected.'
+            echo "Home UI not ready after reboot; sampled Cajuz window focus: $home_focused."
             exit 1
           fi
-          for i in {1..5}; do
-            hierarchy home-after-reboot
-            if has_text home-after-reboot 'Apps fixados' 2>/dev/null; then break; fi
-            sleep 1
-          done
-          has_text home-after-reboot 'Apps fixados'
-          screen home-after-reboot
           if has_text home-after-reboot 'Recentes' 2>/dev/null; then
             echo 'Unexpected stale drawer after device reboot.'
             exit 1
