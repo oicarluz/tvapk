@@ -73,57 +73,68 @@ jobs:
           adb="$ANDROID_HOME/platform-tools/adb"
           pkg=br.com.cajuz.tv
           cmp="$pkg/.HomeActivity"
-          "$adb" shell input keyevent 82
-          "$adb" install old/app/build/outputs/apk/debug/app-debug.apk
-          "$adb" shell am force-stop "$pkg"
-          "$adb" shell run-as "$pkg" mkdir -p files shared_prefs
-          cat <<'DATA' | "$adb" shell -T "run-as $pkg tee files/library.json >/dev/null"
+          dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
+          trap 'rc=$?; echo "Smoke failed at line $LINENO (exit $rc)"; timeout 8 "$adb" devices -l || true; tail -25 "$RUNNER_TEMP/emulator.log" || true; exit "$rc"' ERR
+          echo "=== Check Android TV transport ==="
+          dev get-state
+          dev shell getprop sys.boot_completed
+          echo "=== Install alpha12 ==="
+          timeout --kill-after=5s 120 "$adb" -s emulator-5554 install --no-streaming old/app/build/outputs/apk/debug/app-debug.apk
+          echo "=== Write synthetic preferences ==="
+          dev shell am force-stop "$pkg"
+          dev shell run-as "$pkg" mkdir -p files shared_prefs
+          cat <<'DATA' | dev shell -T "run-as $pkg tee files/library.json >/dev/null"
           {"sources":[{"id":"fixture","name":"Lista de teste Cajuz","url":"","epg":"","enabled":true,"channels":[{"id":"Fixture.br","name":"Canal de teste Cajuz","group":"Teste","logo":"","url":"http://127.0.0.1:9/padrao.m3u8","country":"BR"}]}],"hidden":[],"favorites":["channel:BR:fixture.br"],"hiddenGroups":[],"hiddenCountries":[],"shownChannels":[]}
           DATA
-          cat <<'DATA' | "$adb" shell -T "run-as $pkg tee shared_prefs/cajuz_playback.xml >/dev/null"
+          cat <<'DATA' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_playback.xml >/dev/null"
           <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
           <map><string name="last_channel">fixture|Fixture.br</string><string name="last_identity">channel:BR:fixture.br</string></map>
           DATA
-          cat <<'DATA' | "$adb" shell -T "run-as $pkg tee shared_prefs/cajuz_defaults.xml >/dev/null"
+          cat <<'DATA' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_defaults.xml >/dev/null"
           <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
           <map><boolean name="seeded" value="true"/><boolean name="ramysSeeded" value="true"/></map>
           DATA
-          cat <<'DATA' | "$adb" shell -T "run-as $pkg tee shared_prefs/cajuz_options.xml >/dev/null"
+          cat <<'DATA' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_options.xml >/dev/null"
           <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
           <map><string name="startup">idle</string></map>
           DATA
-          first_install() { "$adb" shell dumpsys package "$pkg" | sed -n 's/^[[:space:]]*firstInstallTime=//p' | sed -n '1p'; }
+          first_install() { dev shell dumpsys package "$pkg" | sed -n 's/^[[:space:]]*firstInstallTime=//p' | sed -n '1p'; }
           capture() {
-            "$adb" shell run-as "$pkg" cat files/library.json > "$RUNNER_TEMP/$1.library"
-            "$adb" shell run-as "$pkg" cat shared_prefs/cajuz_playback.xml > "$RUNNER_TEMP/$1.playback"
+            dev shell run-as "$pkg" cat files/library.json > "$RUNNER_TEMP/$1.library"
+            dev shell run-as "$pkg" cat shared_prefs/cajuz_playback.xml > "$RUNNER_TEMP/$1.playback"
           }
           open_home() {
-            "$adb" shell am start -W -n "$cmp" | tee "$RUNNER_TEMP/$1.am"
+            dev shell am start -W -n "$cmp" | tee "$RUNNER_TEMP/$1.am"
             grep -F 'Status: ok' "$RUNNER_TEMP/$1.am"
             for i in {1..15}; do
-              "$adb" shell dumpsys activity activities > "$RUNNER_TEMP/$1.activities"
+              dev shell dumpsys activity activities > "$RUNNER_TEMP/$1.activities"
               if grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$RUNNER_TEMP/$1.activities" | grep -Fq "$cmp"; then return 0; fi
               sleep 2
             done
+            grep -Ei 'resumed|focused|keyguard' "$RUNNER_TEMP/$1.activities" | tail -10 || true
             return 1
           }
-          "$adb" logcat -c
+          dev logcat -c
           orig="$(first_install)"
           test -n "$orig"
           capture before
+          echo "=== Launch alpha12 ==="
           open_home old
-          "$adb" shell dumpsys package "$pkg" | grep -F 'versionCode=43'
-          "$adb" shell am force-stop "$pkg"
-          "$adb" install -r new/app/build/outputs/apk/debug/app-debug.apk
-          "$adb" shell dumpsys package "$pkg" | grep -F 'versionCode=44'
+          dev shell dumpsys package "$pkg" | grep -F 'versionCode=43'
+          dev shell am force-stop "$pkg"
+          echo "=== Install alpha13 as an update ==="
+          timeout --kill-after=5s 120 "$adb" -s emulator-5554 install -r --no-streaming new/app/build/outputs/apk/debug/app-debug.apk
+          dev shell dumpsys package "$pkg" | grep -F 'versionCode=44'
           test "$orig" = "$(first_install)"
+          echo "=== Check persisted lists, favorites and last station ==="
           capture upgraded
           cmp "$RUNNER_TEMP/before.library" "$RUNNER_TEMP/upgraded.library"
           cmp "$RUNNER_TEMP/before.playback" "$RUNNER_TEMP/upgraded.playback"
+          echo "=== Launch alpha13 ==="
           open_home new
           capture startup
           cmp "$RUNNER_TEMP/before.library" "$RUNNER_TEMP/startup.library"
           cmp "$RUNNER_TEMP/before.playback" "$RUNNER_TEMP/startup.playback"
-          "$adb" logcat -d -b crash > "$RUNNER_TEMP/cajuz-crashes"
+          dev logcat -d -b crash > "$RUNNER_TEMP/cajuz-crashes"
           ! grep -F "Process: $pkg" "$RUNNER_TEMP/cajuz-crashes"
           echo 'PASS: TV launcher resumed on builds 43 and 44; debug upgrade retained fixture, favorites and last channel.'
