@@ -76,10 +76,18 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
+          adb="$ANDROID_HOME/platform-tools/adb"
+          android_user_home="${ANDROID_USER_HOME:-$HOME/.android}"
+          mkdir -p "$android_user_home"
+          if [[ ! -s "$android_user_home/adbkey" || ! -s "$android_user_home/adbkey.pub" ]]; then
+            (umask 077; "$adb" keygen "$android_user_home/adbkey")
+          fi
+          export ADB_VENDOR_KEYS="$android_user_home/adbkey"
+          timeout 20 "$adb" start-server
+          echo "ADB server ready before starting the isolated AVD"
           "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emu_pid=$!
           trap 'kill "$emu_pid" 2>/dev/null || true' EXIT
-          adb="$ANDROID_HOME/platform-tools/adb"
           pkg=br.com.cajuz.tv
           cmp="$pkg/.HomeActivity"
           dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
@@ -105,10 +113,14 @@ jobs:
           apk=new/app/build/outputs/apk/debug/app-debug.apk
           install_log="$RUNNER_TEMP/install.txt"
           install_debug() {
-            timeout --kill-after=5s 120 "$adb" -s emulator-5554 install -r --no-streaming "$apk" 2>&1 | tee "$install_log"
+            timeout --kill-after=5s 120 "$adb" -s emulator-5554 install --streaming "$apk" 2>&1 | tee "$install_log"
           }
           if ! install_debug; then
             if ! grep -Ei 'offline|device .*not found|read copy response: EOF|connection reset' "$install_log"; then
+              echo "APK installation failed or timed out before application start"
+              timeout 8 "$adb" devices -l || true
+              timeout 14 "$adb" -s emulator-5554 logcat -d -t 120 -s PackageInstaller PackageInstallerSession PackageManager || true
+              tail -25 "$RUNNER_TEMP/emulator.log" || true
               exit 1
             fi
             echo 'Transport dropped during install; waiting once for reconnection'
