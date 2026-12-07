@@ -1,4 +1,4 @@
-name: Cajuz TV isolated Android TV upgrade smoke
+name: Cajuz TV isolated Android 15 handset data upgrade
 on:
   push:
     branches: [sage/android-tv-upgrade-smoke]
@@ -44,7 +44,7 @@ jobs:
              python3 tools/prepare-launcher.py ../upstream
              gradle :app:assembleDebug --stacktrace)
           done
-      - name: Boot a disposable official Android TV emulator
+      - name: Boot an official Android 15 Google Play handset emulator
         run: |
           set -euo pipefail
           test -c /dev/kvm
@@ -53,8 +53,8 @@ jobs:
           test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           avdmanager="$(dirname "$sdk")/avdmanager"
           "$sdk" --list > "$RUNNER_TEMP/sdk-catalog.txt"
-          images="$(awk -F'|' '/system-images;android-(34|35);(android-tv|google-tv);x86_64/{gsub(/[[:space:]]/,"",$1); print $1}' "$RUNNER_TEMP/sdk-catalog.txt" | sort -u | head -1)"
-          test -n "$images" || { echo 'No Android TV API 34/35 x86_64 image available; no install attempted.'; exit 1; }
+          images='system-images;android-35;google_apis_playstore;x86_64'
+          grep -Fq "$images" "$RUNNER_TEMP/sdk-catalog.txt" || { echo 'Official Android 15 Google Play handset image unavailable; no install attempted.'; exit 1; }
           echo "Using official image $images"
           (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
           "$sdk" 'emulator' 'platform-tools' "$images"
@@ -66,7 +66,9 @@ jobs:
           timeout 300 "$adb" wait-for-device
           for i in {1..80}; do
             if [[ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then
-              "$adb" shell pm list features | grep -E 'android.software.leanback'
+              test "$("$adb" shell getprop ro.build.version.sdk | tr -d '\r')" = 35
+              "$adb" shell input keyevent KEYCODE_WAKEUP
+              "$adb" shell wm dismiss-keyguard
               exit 0
             fi
             sleep 3
@@ -82,14 +84,14 @@ jobs:
           dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
           trap 'rc=$?; echo "Smoke failed at line $LINENO (exit $rc)"; timeout 8 "$adb" devices -l || true; tail -25 "$RUNNER_TEMP/emulator.log" || true; exit "$rc"' ERR
           sdkver="$(dev shell getprop ro.build.version.sdk | tr -d '\r')"
-          [[ "$sdkver" == 34 || "$sdkver" == 35 ]]
+          [[ "$sdkver" == 35 ]]
           bt="$ANDROID_HOME/build-tools/35.0.0"
           test -x "$bt/apksigner"
           signer() { "$bt/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
           from="$(signer old/app/build/outputs/apk/debug/app-debug.apk)"
           to="$(signer new/app/build/outputs/apk/debug/app-debug.apk)"
           test -n "$from" && test "$from" = "$to"
-          echo "=== Check Android TV transport ==="
+          echo "=== Check Android 15 handset transport ==="
           dev get-state
           dev shell getprop sys.boot_completed
           echo "=== Install alpha13 ==="
@@ -150,5 +152,5 @@ jobs:
           cmp "$RUNNER_TEMP/before.library" "$RUNNER_TEMP/startup.library"
           cmp "$RUNNER_TEMP/before.playback" "$RUNNER_TEMP/startup.playback"
           dev logcat -d -b crash > "$RUNNER_TEMP/cajuz-crashes"
-          ! grep -F "Process: $pkg" "$RUNNER_TEMP/cajuz-crashes"
-          echo 'PASS: TV launcher resumed on builds 44 and 45; debug upgrade retained fixture, favorites and last channel.'
+          if grep -F "Process: $pkg" "$RUNNER_TEMP/cajuz-crashes"; then exit 1; fi
+          echo 'PASS (Android 15 handset emulator): HomeActivity resumed on builds 44 and 45; debug upgrade retained fixture, favorites and last channel.'
