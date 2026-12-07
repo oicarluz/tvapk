@@ -197,8 +197,23 @@ jobs:
           resumed "$home"
           # Home starts on the hero; next two rows are Favorites and Apps. Rightmost tile
           # of Apps is "Todos os apps". Fresh preferences ensure no saved custom folders.
-          key KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN
-          for i in {1..18}; do key KEYCODE_DPAD_RIGHT; done
+          dev shell dumpsys window > "$out/window-before-navigation.txt"
+          hierarchy pre-navigation
+          screen pre-navigation
+          python3 - "$out/pre-navigation.xml" <<'PY_UI'
+          from xml.etree import ElementTree as ET
+          import sys
+          root = ET.parse(sys.argv[1])
+          own = [n for n in root.iter('node') if n.get('package') == 'br.com.cajuz.tv']
+          assert own, "Cajuz UI not shown before using the remote"
+          titles = {n.get('text') for n in own}
+          assert 'Apps fixados' in titles, ("Launcher content is not ready", sorted(t for t in titles if t))
+          PY_UI
+          key KEYCODE_DPAD_DOWN
+          key KEYCODE_DPAD_DOWN
+          hierarchy apps-row
+          for i in {1..10}; do key KEYCODE_DPAD_RIGHT; done
+          hierarchy opener
           screen opener
           opening seed-a-drawer
           key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_CENTER
@@ -319,6 +334,10 @@ jobs:
           grep -Fx "sdkVersion:'26'" "$evidence/candidate-badging.txt"
           grep -E "^package: name='br\\.com\\.cajuz\\.tv' versionCode='45'" "$evidence/candidate-badging.txt"
           install_push new/app/build/outputs/apk/debug/app-debug.apk alpha14 "$pkg"
+          dev shell wm size 1920x1080
+          dev shell wm density 240
+          dev shell wm size > "$evidence/display-size.txt"
+          grep -F '1920x1080' "$evidence/display-size.txt"
           echo "=== Write synthetic preferences ==="
           dev shell am force-stop "$pkg"
           dev shell run-as "$pkg" mkdir -p files shared_prefs
@@ -342,7 +361,14 @@ jobs:
           dev shell dumpsys activity activities > "$evidence/alpha14-launch.txt"
           grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$evidence/alpha14-launch.txt" | grep -F "$pkg"
           install_push "$RUNNER_TEMP/cajuz-fixture-apps/fixture-b.apk" fixture-b br.com.cajuz.fixture.b
+          set +e
           bash "$RUNNER_TEMP/prove-recents-focus.sh" "$RUNNER_TEMP/cajuz-recents-evidence"
+          status=$?
+          dev shell dumpsys window > "$evidence/window-after-remote.txt" || true
+          dev shell dumpsys activity activities > "$evidence/activities-after-remote.txt" || true
+          dev logcat -b crash -d > "$evidence/crash-buffer.txt" || true
+          dev logcat -b events -d -t 500 > "$evidence/event-buffer.txt" || true
+          exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
