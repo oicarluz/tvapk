@@ -1,0 +1,19 @@
+name: Probe Android TV test runner
+on:
+  push:
+    branches: [sage/android-tv-virtual-probe]
+    paths: [.github/workflows/cajuz-tv-virtual-probe.yml]
+permissions: {}
+jobs:
+  sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Check KVM and enumerate official TV system images
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sdkmanager --list > "$RUNNER_TEMP/sdk-list"
+          awk '/system-images;android-[0-9]+;(android-tv|google-tv);x86_64/ {print $1}' "$RUNNER_TEMP/sdk-list" | sort -u | tee "$RUNNER_TEMP/tv-images"
+          test -s "$RUNNER_TEMP/tv-images"
