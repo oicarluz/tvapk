@@ -481,7 +481,7 @@ jobs:
           wait_get 1
           wait_screen slow-on-home 'Apps fixados' 'Continuar assistindo'
           identity slow-on-home B
-          if grep -Eq 'GET /[ab]/index[.]m3u8' "$out/hls-server.log"; then
+          if [[ "$(media_get_count)" -ne 0 ]]; then
             echo 'REGRESSION: Manual mode started media without a selection after HOME.'
             exit 1
           fi
@@ -505,21 +505,33 @@ jobs:
               sleep .25
             done
             check_revision slow-after 1
-            if has slow-on-home 'Cajuz Fixture B Revisado' 2>/dev/null; then
-              echo 'OBSERVED: Home displayed the saved revision without a second resume.'
-            else
-              echo 'OBSERVED: first Home capture did not show the saved revision.'
-            fi
-            # Reopen only after the outcome on disk is known. Confirm the revised data
-            # reaches Home on a subsequent lifecycle and no implicit media change.
-            open_lists slow-revisit
-            wait_screen slow-revisit-details 'Fixture Lista B' 'Atualizar canais'
-            return_from_lists slow-resumed 'Continuar assistindo'
-            if grep -Eq 'GET /[ab]/index[.]m3u8' "$out/hls-server.log"; then
+            # Observe stable foreground only *after* the new bytes are independently verified.
+            for ((i=1;i<=3;i++)); do
+              wait_home "slow-after-commit-$i"
+              if has "slow-after-commit-$i" '002 · Cajuz Fixture B Revisado' 2>/dev/null; then
+                echo "OBSERVED: Home showed the updated channel on foreground sample $i."
+                break
+              fi
+              has "slow-after-commit-$i" '002 · Cajuz Fixture B'
+              echo "OBSERVED: Home still showed the old channel on foreground sample $i."
+              sleep .5
+            done
+            # Resume Home without calling singleTask Settings or disturbing the retained lists activity.
+            dev shell am start -W -n br.com.cajuz.fixture.a/.FixtureActivity > "$out/slow-resume-fixture.txt"
+            for ((i=0;i<12;i++)); do
+              dev shell dumpsys window > "$out/slow-resume-fixture-window.txt"
+              if grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]fixture[.]a/.*FixtureActivity' "$out/slow-resume-fixture-window.txt"; then break; fi
+              sleep .3
+            done
+            grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]fixture[.]a/.*FixtureActivity' "$out/slow-resume-fixture-window.txt"
+            key KEYCODE_BACK
+            wait_screen slow-resumed 'Continuar assistindo' '002 · Cajuz Fixture B Revisado'
+            identity slow-resumed B
+            if [[ "$(media_get_count)" -ne 0 ]]; then
               echo 'REGRESSION: Manual mode started media without a selection after resume.'
               exit 1
             fi
-            echo 'PASS: stopped Activity committed the refresh without autoplay.'
+            echo 'PASS: stopped Lists committed; Home consumed the update after app round-trip without autoplay.'
           fi
           PLAYER_FIXTURE
       - name: Boot isolated Android TV using the proven upgrade recipe
@@ -551,7 +563,7 @@ jobs:
           "$adb" devices -l || true
           tail -35 "$RUNNER_TEMP/emulator.log"
           exit 1
-      - name: Verify Preview after a reactivated list and Home restart
+      - name: Measure late playlist commit, foreground and resumed Home
         run: |
           set -euo pipefail
           adb="$ANDROID_HOME/platform-tools/adb"
@@ -646,7 +658,7 @@ jobs:
           media_pid=$!
           trap 'kill "$media_pid" 2>/dev/null || true' EXIT
           curl --retry 4 --retry-connrefused -fsSI 'http://127.0.0.1:18947/a/index.m3u8' > "$evidence/server-probe.m3u8"
-          echo "=== Verify failed and valid Manual URL refresh before and after selectiones via D-pad ==="
+          echo "=== Measure late playlist commit across Home ==="
           status=0
           bash "$RUNNER_TEMP/player-return.sh" "$RUNNER_TEMP/cajuz-recents-evidence" || status=$?
           dev shell dumpsys window > "$evidence/window-after-remote.txt" || true
@@ -657,7 +669,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cajuz-tv-url-refresh-manual-evidence
+          name: cajuz-tv-url-refresh-overlap-evidence
           path: |
             ${{ runner.temp }}/cajuz-recents-evidence/
             ${{ runner.temp }}/emulator.log
