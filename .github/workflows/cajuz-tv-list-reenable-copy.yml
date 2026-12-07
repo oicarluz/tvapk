@@ -1,0 +1,513 @@
+name: Cajuz TV alpha17 reactivated-channel text and manual playback
+on:
+  push:
+    branches: [sage/android-tv-upgrade-smoke]
+    paths: [.github/workflows/cajuz-tv-list-reenable-copy.yml]
+permissions:
+  contents: read
+jobs:
+  recents:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8e3c2ed2fc7322626a9122d8d604dc39c9c16fc1
+          path: new
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: eb943afe0b713b2b947c096ee1e7ff0ee0430a40
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Prepare FFmpeg from the Ubuntu runner repository
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -hide_banner -version | sed -n '1p'
+      - name: Assemble alpha17 debug and two external fixture apps
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          "$sdk" 'platforms;android-35' 'build-tools;35.0.0'
+          (cd new && python3 tools/prepare-launcher.py ../upstream && gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace)
+          cat > "$RUNNER_TEMP/build-focus-fixtures.sh" <<'FIXTURE_SCRIPT'
+          #!/usr/bin/env bash
+          # Two disposable TV apps for external-activity navigation tests. No app data or permissions.
+          set -euo pipefail
+          out="${1:?output directory}"
+          sdk="${ANDROID_HOME:?Android SDK location}"
+          bt="${CAJUZ_BUILD_TOOLS:-$sdk/build-tools/35.0.0}"
+          android="$sdk/platforms/android-35/android.jar"
+          mkdir -p "$out"
+          out="$(realpath "$out")"
+          keytool -genkeypair -noprompt -keystore "$out/fixture.jks" -storepass android \
+              -keypass android -alias fixture -dname 'CN=Cajuz TV disposable fixture' \
+              -keyalg RSA -keysize 2048 -validity 100 >/dev/null 2>&1
+          for id in a b; do
+            pkg="br.com.cajuz.fixture.$id"
+            label="00 Cajuz Fixture ${id^^}"
+            dir="$out/$id"
+            mkdir -p "$dir/classes" "$dir/dex"
+            cat > "$dir/AndroidManifest.xml" <<XML
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$pkg">
+            <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+            <uses-feature android:name="android.software.leanback" android:required="true" />
+            <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+            <application android:label="$label" android:allowBackup="false">
+              <activity android:name=".FixtureActivity" android:exported="true" android:launchMode="singleTask">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          XML
+            cat > "$dir/FixtureActivity.java" <<JAVA
+          package $pkg;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.view.Gravity;
+          import android.widget.TextView;
+          public final class FixtureActivity extends Activity {
+            @Override protected void onCreate(Bundle state) {
+              super.onCreate(state);
+              TextView label = new TextView(this);
+              label.setGravity(Gravity.CENTER);
+              label.setText("$label ACTIVE");
+              label.setTextSize(30);
+              setContentView(label);
+            }
+            @Override public void onBackPressed() { finish(); }
+          }
+          JAVA
+            javac -source 8 -target 8 -cp "$android" -d "$dir/classes" "$dir/FixtureActivity.java"
+            "$bt/d8" --lib "$android" --min-api 26 --output "$dir/dex" \
+                "$dir/classes/${pkg//./\/}/FixtureActivity.class"
+            "$bt/aapt2" link --manifest "$dir/AndroidManifest.xml" -I "$android" -o "$dir/unsigned.apk"
+            (cd "$dir/dex"; zip -q "$dir/unsigned.apk" classes.dex)
+            "$bt/zipalign" -f 4 "$dir/unsigned.apk" "$dir/aligned.apk"
+            "$bt/apksigner" sign --ks "$out/fixture.jks" --ks-pass pass:android --key-pass pass:android \
+              --out "$out/fixture-$id.apk" "$dir/aligned.apk"
+            "$bt/apksigner" verify "$out/fixture-$id.apk"
+          done
+          FIXTURE_SCRIPT
+          bash "$RUNNER_TEMP/build-focus-fixtures.sh" "$RUNNER_TEMP/cajuz-fixture-apps"
+
+          cat > "$RUNNER_TEMP/player-return.sh" <<'PLAYER_FIXTURE'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          : "${GITHUB_ACTIONS:?Only run on the disposable Android TV CI emulator}"
+          out="$1"
+          adb="$ANDROID_HOME/platform-tools/adb"
+          pkg=br.com.cajuz.tv
+          dev() { timeout --kill-after=2 18 "$adb" -s emulator-5554 "$@"; }
+          key() { dev shell input keyevent "$@"; }
+          capture() {
+            dev exec-out screencap -p > "$out/$1.png"
+            dev shell rm -f /data/local/tmp/cajuz-player-ui.xml
+            dev shell uiautomator dump /data/local/tmp/cajuz-player-ui.xml >/dev/null
+            dev exec-out cat /data/local/tmp/cajuz-player-ui.xml > "$out/$1.xml"
+          }
+          has() {
+            python3 - "$out/$1.xml" "$2" <<'PY_UI'
+          from xml.etree import ElementTree as ET
+          import sys
+          assert any(n.get('package')=='br.com.cajuz.tv' and n.get('text')==sys.argv[2]
+                     for n in ET.parse(sys.argv[1]).iter('node'))
+          PY_UI
+          }
+          wait_home() {
+            for ((attempt=0;attempt<10;attempt++)); do
+              if capture "$1" && has "$1" 'Apps fixados' && has "$1" 'Continuar assistindo'; then return 0; fi
+              sleep 1
+            done
+            echo 'Home with one-OK continuation was not observed.'
+            return 1
+          }
+          wait_library() {
+            for ((attempt=0;attempt<10;attempt++)); do
+              if capture "$1" && has "$1" 'Cajuz Fixture A' && has "$1" 'Cajuz Fixture B' && ! has "$1" 'Apps fixados' 2>/dev/null; then return 0; fi
+              sleep 1
+            done
+            echo 'The two test channels did not appear in Library.'
+            return 1
+          }
+          identity() {
+            dev shell run-as "$pkg" cat shared_prefs/cajuz_playback.xml > "$out/$1-playback.xml"
+            python3 - "$out/$1-playback.xml" "$2" <<'PY_PREF'
+          from xml.etree import ElementTree as ET
+          import sys
+          actual=ET.parse(sys.argv[1]).find("./string[@name='last_identity']")
+          assert actual is not None and actual.text=='channel:BR:fixture-'+sys.argv[2].lower()+'.br', (sys.argv,actual.text if actual is not None else None)
+          PY_PREF
+          }
+          full_color() {
+            local phase="$1" letter="$2" channel
+            channel=0; [[ "$letter" == B ]] && channel=2
+            for ((attempt=0;attempt<16;attempt++)); do
+              dev exec-out screencap -p > "$out/$phase.png"
+              ffmpeg -hide_banner -loglevel error -i "$out/$phase.png" -vf 'scale=6:6:flags=area' -pix_fmt rgb24 -f rawvideo -y "$out/$phase-color.rgb" 2>/dev/null || true
+              if python3 - "$out/$phase-color.rgb" "$channel" <<'PY_COLOR'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1])
+          if not p.is_file():
+              raise SystemExit(1)
+          data=p.read_bytes()
+          c=int(sys.argv[2])
+          samples=[data[i:i+3] for i in range(0,len(data),3)]
+          strong=[rgb for rgb in samples if len(rgb)==3 and rgb[c]>105 and rgb[c]>=max(rgb[i] for i in range(3) if i!=c)+65]
+          raise SystemExit(0 if len(samples)==36 and len(strong)>=27 else 1)
+          PY_COLOR
+              then
+                if identity "$phase" "$letter" 2>/dev/null; then
+                  echo "PASS: fixture $letter decoded in fullscreen and became the last ready channel ($phase)."
+                  return 0
+                fi
+              fi
+              sleep 1
+            done
+            echo "Fixture $letter never produced its expected fullscreen color ($phase)."
+            return 1
+          }
+          wait_screen() {
+            local phase="$1" a="$2" b="$3"
+            for ((i=0;i<12;i++)); do
+              if capture "$phase" && has "$phase" "$a" && has "$phase" "$b"; then return 0; fi
+              sleep 1
+            done
+            echo "Expected screen not observed ($phase): $a / $b"
+            return 1
+          }
+          no_media() {
+            if grep -qE 'GET /[ab]/index\.m3u8' "$out/hls-server.log"; then
+              echo "Media requested without confirmation ($1)."
+              return 1
+            fi
+          }
+          playlist_count() {
+            { grep -E 'GET /b/index[.]m3u8 HTTP/.*" 200 ' "$out/hls-server.log" || true; } | wc -l
+          }
+          seed() {
+            local mode="$1"
+            dev shell am force-stop "$pkg"
+            dev shell run-as "$pkg" mkdir -p files shared_prefs
+            cat <<'DATA' | dev shell -T "run-as $pkg tee files/library.json >/dev/null"
+          {"sources":[{"id":"fixture-a","name":"Fixture Lista A","url":"","epg":"","enabled":true,"channels":[{"id":"fixture-a.br","name":"Cajuz Fixture A","group":"Fixtures","logo":"","url":"http://10.0.2.2:18947/a/index.m3u8","country":"BR"}]},{"id":"fixture-b","name":"Fixture Lista B","url":"","epg":"","enabled":true,"channels":[{"id":"fixture-b.br","name":"Cajuz Fixture B","group":"Fixtures","logo":"","url":"http://10.0.2.2:18947/b/index.m3u8","country":"BR"}]}],"hidden":[],"favorites":["channel:BR:fixture-a.br"],"hiddenGroups":[],"hiddenCountries":[],"shownChannels":[]}
+          DATA
+            cat <<'DATA' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_playback.xml >/dev/null"
+          <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+          <map><string name="last_channel">fixture-b|fixture-b.br</string><string name="last_identity">channel:BR:fixture-b.br</string></map>
+          DATA
+            cat <<'DATA' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_defaults.xml >/dev/null"
+          <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+          <map><boolean name="seeded" value="true"/><boolean name="ramysSeeded" value="true"/></map>
+          DATA
+            if [[ "$mode" == default ]]; then
+              dev shell run-as "$pkg" rm -f shared_prefs/cajuz_options.xml
+            else
+              printf '<?xml version="1.0" encoding="utf-8"?><map><string name="startup">%s</string></map>\n' "$mode" |
+                dev shell -T "run-as $pkg tee shared_prefs/cajuz_options.xml >/dev/null"
+            fi
+            baseline="$(playlist_count)"
+            dev shell am start -W -n "$pkg/.HomeActivity" | tee "$out/$mode-launch.txt"
+            grep -F 'Status: ok' "$out/$mode-launch.txt"
+          }
+          preview_color() {
+            local phase="$1"
+            for ((attempt=0;attempt<14;attempt++)); do
+              capture "$phase" || continue
+              has "$phase" 'Apps fixados' 2>/dev/null || continue
+              ffmpeg -hide_banner -loglevel error -i "$out/$phase.png" -vf 'scale=32:18:flags=area' -pix_fmt rgb24 -f rawvideo -y "$out/$phase-color.rgb"
+              if python3 - "$out/$phase-color.rgb" <<'PY_PREVIEW'
+          from pathlib import Path
+          import sys
+          data=Path(sys.argv[1]).read_bytes()
+          pts={(q%32,q//32) for q,(r,g,b) in enumerate(zip(data[0::3],data[1::3],data[2::3]))
+               if b>105 and b>=max(r,g)+65}
+          # A solid 4x3 interior patch proves decoded blue video, not a blue icon.
+          assert any(all((x+i,y+j) in pts for i in range(4) for j in range(3))
+                     for x,y in pts)
+          PY_PREVIEW
+              then
+                return 0
+              fi
+              sleep 1
+            done
+            return 1
+          }
+          home_pid() {
+            dev shell pidof br.com.cajuz.tv:home | tr -d '\r'
+          }
+          tap_named() {
+            local phase="$1" name="$2" xy
+            capture "$phase"
+            xy="$(python3 - "$out/$phase.xml" "$name" <<'PY_TAP'
+          import re,sys,xml.etree.ElementTree as ET
+          ns=[x for x in ET.parse(sys.argv[1]).iter('node') if x.get('package')=='br.com.cajuz.tv' and x.get('text')==sys.argv[2]]
+          assert len(ns)==1, (sys.argv[2],len(ns))
+          xa,ya,xb,yb=map(int,re.findall(r'\d+',ns[0].get('bounds','')))
+          assert xb>xa and yb>ya
+          print((xa+xb)//2,(ya+yb)//2)
+          PY_TAP
+            )"
+            dev shell input tap $xy
+          }
+          open_lists() {
+            local phase="$1" ready=false
+            key KEYCODE_DPAD_UP
+            for ((i=0;i<10;i++)); do
+              if capture "$phase-top" && has "$phase-top" 'Configurações' 2>/dev/null; then ready=true; break; fi
+              key KEYCODE_DPAD_RIGHT
+            done
+            [[ "$ready" == true ]]
+            key KEYCODE_DPAD_CENTER
+            for ((i=0;i<12;i++)); do
+              dev shell dumpsys window > "$out/$phase-settings-window.txt"
+              if grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/(br[.]com[.]cajuz[.]tv)?[.]SettingsActivity([[:space:]}]|$)' "$out/$phase-settings-window.txt"; then break; fi
+              sleep 1
+            done
+            grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/(br[.]com[.]cajuz[.]tv)?[.]SettingsActivity([[:space:]}]|$)' "$out/$phase-settings-window.txt"
+            # topResumedActivity preceded the first frame on the second entry
+            # in run 47817913647. Wait for input focus and a UI idle snapshot.
+            capture "$phase-settings-root"
+            dev shell dumpsys window > "$out/$phase-settings-idle-window.txt"
+            grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/(br[.]com[.]cajuz[.]tv)?[.]SettingsActivity([[:space:]}]|$)' "$out/$phase-settings-idle-window.txt"
+            # A fresh settings activity starts on MAIN. Clamp to its first row
+            # before choosing Canais e listas at index 9, then Listas at 0.
+            for ((i=0;i<10;i++)); do key KEYCODE_DPAD_UP; done
+            for ((i=0;i<9;i++)); do key KEYCODE_DPAD_DOWN; done
+            key KEYCODE_DPAD_CENTER
+            capture "$phase-settings-iptv"
+            dev shell dumpsys window > "$out/$phase-settings-iptv-window.txt"
+            grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/(br[.]com[.]cajuz[.]tv)?[.]SettingsActivity([[:space:]}]|$)' "$out/$phase-settings-iptv-window.txt"
+            key KEYCODE_DPAD_CENTER
+            wait_screen "$phase-lists" 'Fixture Lista A' 'Fixture Lista B'
+            tap_named "$phase-list-b" 'Fixture Lista B'
+          }
+          list_state() {
+            local phase="$1" enabled="$2"
+            dev shell run-as "$pkg" cat files/library.json > "$out/$phase-library.json"
+            python3 - "$out/$phase-library.json" "$enabled" <<'PY_LIST'
+          import json,sys
+          from pathlib import Path
+          d=json.loads(Path(sys.argv[1]).read_text())
+          src={s['id']:s for s in d['sources']}
+          assert set(src)=={'fixture-a','fixture-b'}, set(src)
+          assert src['fixture-a']['enabled'] is True
+          b=src['fixture-b']
+          assert b['enabled'] is (sys.argv[2]=='true'), b
+          assert [x['id'] for x in b['channels']]==['fixture-b.br'], b
+          PY_LIST
+          }
+          return_from_lists() {
+            # Back events sent in a batch may be consumed before the next
+            # settings panel is composed. Check each panel before continuing.
+            key KEYCODE_BACK
+            wait_screen "$1-lists" 'Fixture Lista A' 'Fixture Lista B'
+            key KEYCODE_BACK
+            wait_screen "$1-iptv" 'Listas, ' 'Visibilidade, '
+            key KEYCODE_BACK
+            wait_screen "$1-root" 'Início, Original' 'Canais e listas'
+            key KEYCODE_BACK
+            wait_screen "$1" 'Apps fixados' "$2"
+          }
+          media_count() {
+            { grep -E 'GET /[ab]/index[.]m3u8 HTTP/.*" 200 ' "$out/hls-server.log" || true; } | wc -l
+          }
+          seed preview
+          preview_color initial-b
+          [[ "$(playlist_count)" -gt "$baseline" ]]
+          oldpid="$(home_pid)"
+          [[ "$oldpid" =~ ^[0-9]+$ ]]
+          open_lists disable
+          wait_screen disable-details 'Fixture Lista B' 'Desativar lista'
+          tap_named disable-action 'Desativar lista'
+          wait_screen disabled-details 'Fixture Lista B' 'Ativar lista'
+          list_state disabled false
+          return_from_lists disabled-home 'O último canal não está mais disponível'
+          [[ "$(home_pid)" == "$oldpid" ]]
+          identity disabled-home B
+          echo 'PASS: disabled B via Settings; its cached channel stayed saved, A remained enabled, UI asked for an explicit choice.'
+          before_reenable="$(media_count)"
+          open_lists reenable
+          wait_screen reenable-details 'Fixture Lista B' 'Ativar lista'
+          tap_named reenable-action 'Ativar lista'
+          wait_screen enabled-details 'Fixture Lista B' 'Desativar lista'
+          list_state enabled true
+          return_from_lists enabled-home 'Abra a Biblioteca e escolha o que assistir'
+          [[ "$(home_pid)" == "$oldpid" ]]
+          sleep 2
+          [[ "$(media_count)" == "$before_reenable" ]]
+          identity enabled-home B
+          if has enabled-home 'O último canal não está mais disponível' 2>/dev/null; then exit 1; fi
+          echo 'PASS: enabling B again in the same Home process did not request a media playlist.'
+          # Settings returns focus to its Home shortcut. Confirm that anchor,
+          # then go down to the hero before pressing OK.
+          wait_screen enabled-home-header 'Configurações' 'OK · Abrir Biblioteca'
+          key KEYCODE_DPAD_DOWN
+          for ((i=0;i<10;i++)); do
+            if capture enabled-hero && has enabled-hero 'OK · Abrir Biblioteca' &&
+                ! has enabled-hero 'Configurações' 2>/dev/null; then break; fi
+            sleep 1
+          done
+          has enabled-hero 'OK · Abrir Biblioteca'
+          if has enabled-hero 'Configurações' 2>/dev/null; then
+            echo 'Home still focuses Settings rather than the hero.'
+            exit 1
+          fi
+          [[ "$(media_count)" == "$before_reenable" ]]
+          key KEYCODE_DPAD_CENTER
+          wait_library enabled-library
+          rights="$(python3 - "$out/enabled-library.xml" <<'PY_ORDER'
+          import re,sys,xml.etree.ElementTree as ET
+          r=ET.parse(sys.argv[1])
+          pts={}
+          for n in r.iter('node'):
+              name=n.get('text')
+              if n.get('package')=='br.com.cajuz.tv' and name in ('Cajuz Fixture A','Cajuz Fixture B'):
+                  assert name not in pts
+                  pts[name]=list(map(int,re.findall(r'\d+',n.get('bounds',''))))
+          a,b=(pts['Cajuz Fixture '+ch] for ch in 'AB')
+          assert a[1]<b[3] and b[1]<a[3], (a,b)
+          print(int(a[0]<b[0]))
+          PY_ORDER
+          )"
+          key KEYCODE_DPAD_DOWN
+          if [[ "$rights" == 1 ]]; then key KEYCODE_DPAD_RIGHT; fi
+          key KEYCODE_DPAD_CENTER
+          full_color explicit-b-played B
+          [[ "$(media_count)" -gt "$before_reenable" ]]
+          echo 'PASS: explicit Library choice played re-enabled B.'
+          PLAYER_FIXTURE
+      - name: Boot isolated Android TV using the proven upgrade recipe
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          avdmanager="$(dirname "$sdk")/avdmanager"
+          images='system-images;android-36;android-tv;x86_64'
+          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
+          "$sdk" 'emulator' 'platform-tools' "$images"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-recents-evidence"
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for i in {1..100}; do
+            if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
+               [[ "$(timeout 10 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] &&
+               timeout 15 "$adb" -s emulator-5554 shell pm list features > "$RUNNER_TEMP/atv-features" 2>/dev/null &&
+               grep -qx 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"; then
+              echo 'Android TV ready: ADB online, boot complete, Leanback present.'
+              exit 0
+            fi
+            sleep 3
+          done
+          "$adb" devices -l || true
+          tail -35 "$RUNNER_TEMP/emulator.log"
+          exit 1
+      - name: Toggle a real list in Settings without autoplay
+        run: |
+          set -euo pipefail
+          adb="$ANDROID_HOME/platform-tools/adb"
+          pkg=br.com.cajuz.tv
+          cmp="$pkg/.HomeActivity"
+          evidence="$RUNNER_TEMP/cajuz-recents-evidence"
+          dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
+          trap 'rc=$?; echo "Playback CI stopped at line $LINENO (exit $rc)"; timeout 8 "$adb" devices -l || true; tail -25 "$RUNNER_TEMP/emulator.log" || true; exit "$rc"' ERR
+          install_push() {
+            local input="$1" name="$2" package="$3" rc=0
+            echo "=== Push-install $name using adb install --no-streaming ==="
+            local install_pid attempt focus_file
+            timeout --kill-after=5s 120 "$adb" -s emulator-5554 install --no-streaming "$input" > "$evidence/install-$name.txt" 2>&1 &
+            install_pid=$!
+            focus_file="$evidence/during-$name-window.txt"
+            for attempt in {1..16}; do
+              kill -0 "$install_pid" 2>/dev/null || break
+              timeout 5 "$adb" -s emulator-5554 shell dumpsys window > "$focus_file" || true
+              if grep -E 'mCurrentFocus=.*PlayProtectDialogsActivity' "$focus_file"; then
+                echo "Play Protect dialog focused during $name install. Capturing only; no input sent."
+                timeout 12 "$adb" -s emulator-5554 exec-out screencap -p > "$evidence/during-$name-play-protect.png" || true
+                if timeout 18 "$adb" -s emulator-5554 shell uiautomator dump /data/local/tmp/cajuz-install-dialog.xml; then
+                  timeout 7 "$adb" -s emulator-5554 exec-out cat /data/local/tmp/cajuz-install-dialog.xml > "$evidence/during-$name-play-protect.xml" || true
+                fi
+                break
+              fi
+              sleep 3
+            done
+            wait "$install_pid" || rc=$?
+            cat "$evidence/install-$name.txt"
+            if [[ "$rc" -ne 0 ]] || ! grep -qx 'Success' <(tr -d '\r' < "$evidence/install-$name.txt"); then
+              echo "Installer did not report success for $name (exit $rc)"
+              timeout 15 "$adb" -s emulator-5554 logcat -d -t 200 -s PackageInstaller PackageInstallerSession PackageManager installd > "$evidence/install-system.txt" || true
+              timeout 12 "$adb" -s emulator-5554 shell dumpsys window > "$evidence/install-window.txt" || true
+              return 1
+            fi
+            dev shell pm path "$package" | grep -F 'package:'
+          }
+          echo "=== Canary: install and launch a tiny independent TV app first ==="
+          install_push "$RUNNER_TEMP/cajuz-fixture-apps/fixture-a.apk" fixture-a br.com.cajuz.fixture.a
+          dev shell am start -W -n br.com.cajuz.fixture.a/.FixtureActivity | tee "$evidence/canary-am.txt"
+          grep -F 'Status: ok' "$evidence/canary-am.txt"
+          dev shell am force-stop br.com.cajuz.fixture.a
+          timeout 25 "$adb" -s emulator-5554 exec-out screencap -p > "$evidence/00-boot.png" || true
+          echo "=== Install alpha17 debug after independent canary ==="
+          stat -c "candidate APK bytes=%s" new/app/build/outputs/apk/debug/app-debug.apk
+          sha256sum new/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging new/app/build/outputs/apk/debug/app-debug.apk > "$evidence/candidate-badging.txt"
+          grep -Fx "targetSdkVersion:'34'" "$evidence/candidate-badging.txt"
+          grep -Fx "sdkVersion:'26'" "$evidence/candidate-badging.txt"
+          grep -E "^package: name='br\\.com\\.cajuz\\.tv' versionCode='48'" "$evidence/candidate-badging.txt"
+          install_push new/app/build/outputs/apk/debug/app-debug.apk alpha17 "$pkg"
+          dev shell wm size 1280x720
+          dev shell wm density 240
+          dev shell wm size > "$evidence/display-size.txt"
+          grep -F '1280x720' "$evidence/display-size.txt"
+          # Generate and serve local color bars; no external stream, account or production list.
+          command -v ffmpeg
+          mkdir -p "$RUNNER_TEMP/cajuz-media/a" "$RUNNER_TEMP/cajuz-media/b"
+          for ch in a b; do
+            color=red; [[ "$ch" == b ]] && color=blue
+            ffmpeg -hide_banner -loglevel error -y -f lavfi -i "color=c=$color:s=640x360:r=12" -t 180 \
+              -c:v libx264 -threads 2 -preset ultrafast -pix_fmt yuv420p -g 48 -sc_threshold 0 -an \
+              -f hls -hls_time 4 -hls_list_size 0 -hls_playlist_type vod \
+              -hls_segment_filename "$RUNNER_TEMP/cajuz-media/$ch/seg%d.ts" "$RUNNER_TEMP/cajuz-media/$ch/index.m3u8"
+          done
+          python3 -m http.server 18947 --bind 127.0.0.1 --directory "$RUNNER_TEMP/cajuz-media" > "$evidence/hls-server.log" 2>&1 &
+          media_pid=$!
+          trap 'kill "$media_pid" 2>/dev/null || true' EXIT
+          curl --retry 4 --retry-connrefused -fsSI 'http://127.0.0.1:18947/a/index.m3u8' > "$evidence/server-probe.m3u8"
+          echo "=== Exercise Settings and two cached synthetic sources on the isolated TV ==="
+          status=0
+          bash "$RUNNER_TEMP/player-return.sh" "$RUNNER_TEMP/cajuz-recents-evidence" || status=$?
+          dev shell dumpsys window > "$evidence/window-after-remote.txt" || true
+          dev shell dumpsys activity activities > "$evidence/activities-after-remote.txt" || true
+          dev logcat -b crash -d > "$evidence/crash-buffer.txt" || true
+          dev logcat -b events -d -t 500 > "$evidence/event-buffer.txt" || true
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cajuz-tv-list-reenable-copy-evidence
+          path: |
+            ${{ runner.temp }}/cajuz-recents-evidence/
+            ${{ runner.temp }}/emulator.log
+            new/app/build/test-results/testDebugUnitTest/
