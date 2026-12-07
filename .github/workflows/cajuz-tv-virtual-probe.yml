@@ -14,6 +14,9 @@ jobs:
         run: |
           set -euo pipefail
           test -c /dev/kvm
-          sdkmanager --list > "$RUNNER_TEMP/sdk-list"
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$sdk"
+          "$sdk" --list > "$RUNNER_TEMP/sdk-list"
           awk '/system-images;android-[0-9]+;(android-tv|google-tv);x86_64/ {print $1}' "$RUNNER_TEMP/sdk-list" | sort -u | tee "$RUNNER_TEMP/tv-images"
           test -s "$RUNNER_TEMP/tv-images"
