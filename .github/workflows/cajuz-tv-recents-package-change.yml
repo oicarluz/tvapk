@@ -1,0 +1,354 @@
+name: Cajuz TV recents with package removal and reinstall
+on:
+  push:
+    branches: [sage/android-tv-upgrade-smoke]
+    paths: [.github/workflows/cajuz-tv-recents-package-change.yml]
+permissions:
+  contents: read
+jobs:
+  recents:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d75b0a3297c77f7e7fd44698034ce3ee89c839d1
+          path: new
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: eb943afe0b713b2b947c096ee1e7ff0ee0430a40
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Assemble alpha18 debug and two external fixture apps
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          "$sdk" 'platforms;android-35' 'build-tools;35.0.0'
+          (cd new && python3 tools/prepare-launcher.py ../upstream && gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace)
+          cat > "$RUNNER_TEMP/build-focus-fixtures.sh" <<'FIXTURE_SCRIPT'
+          #!/usr/bin/env bash
+          # Two disposable TV apps for external-activity navigation tests. No app data or permissions.
+          set -euo pipefail
+          out="${1:?output directory}"
+          sdk="${ANDROID_HOME:?Android SDK location}"
+          bt="${CAJUZ_BUILD_TOOLS:-$sdk/build-tools/35.0.0}"
+          android="$sdk/platforms/android-35/android.jar"
+          mkdir -p "$out"
+          out="$(realpath "$out")"
+          keytool -genkeypair -noprompt -keystore "$out/fixture.jks" -storepass android \
+              -keypass android -alias fixture -dname 'CN=Cajuz TV disposable fixture' \
+              -keyalg RSA -keysize 2048 -validity 100 >/dev/null 2>&1
+          for id in a b; do
+            pkg="br.com.cajuz.fixture.$id"
+            label="00 Cajuz Fixture ${id^^}"
+            dir="$out/$id"
+            mkdir -p "$dir/classes" "$dir/dex"
+            cat > "$dir/AndroidManifest.xml" <<XML
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$pkg">
+            <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+            <uses-feature android:name="android.software.leanback" android:required="true" />
+            <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+            <application android:label="$label" android:allowBackup="false">
+              <activity android:name=".FixtureActivity" android:exported="true" android:launchMode="singleTask">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          XML
+            cat > "$dir/FixtureActivity.java" <<JAVA
+          package $pkg;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.view.Gravity;
+          import android.widget.TextView;
+          public final class FixtureActivity extends Activity {
+            @Override protected void onCreate(Bundle state) {
+              super.onCreate(state);
+              TextView label = new TextView(this);
+              label.setGravity(Gravity.CENTER);
+              label.setText("$label ACTIVE");
+              label.setTextSize(30);
+              setContentView(label);
+            }
+            @Override public void onBackPressed() { finish(); }
+          }
+          JAVA
+            javac -source 8 -target 8 -cp "$android" -d "$dir/classes" "$dir/FixtureActivity.java"
+            "$bt/d8" --lib "$android" --min-api 26 --output "$dir/dex" \
+                "$dir/classes/${pkg//./\/}/FixtureActivity.class"
+            "$bt/aapt2" link --manifest "$dir/AndroidManifest.xml" -I "$android" -o "$dir/unsigned.apk"
+            (cd "$dir/dex"; zip -q "$dir/unsigned.apk" classes.dex)
+            "$bt/zipalign" -f 4 "$dir/unsigned.apk" "$dir/aligned.apk"
+            "$bt/apksigner" sign --ks "$out/fixture.jks" --ks-pass pass:android --key-pass pass:android \
+              --out "$out/fixture-$id.apk" "$dir/aligned.apk"
+            "$bt/apksigner" verify "$out/fixture-$id.apk"
+          done
+          FIXTURE_SCRIPT
+          bash "$RUNNER_TEMP/build-focus-fixtures.sh" "$RUNNER_TEMP/cajuz-fixture-apps"
+
+          cat > "$RUNNER_TEMP/check-recents.sh" <<'RECENTS_FIXTURE'
+          #!/usr/bin/env bash
+          # Run only after boot/install on a fresh dedicated Android TV CI emulator.
+          set -euo pipefail
+          : "${GITHUB_ACTIONS:?Run only in the isolated CI emulator job}"
+          out="${1:?artifact directory}"
+          mkdir -p "$out"
+          adb="${ANDROID_HOME:?}/platform-tools/adb"
+          dev() { timeout --kill-after=5 30 "$adb" -s emulator-5554 "$@"; }
+          dev shell pm list features > "$out/features.txt"
+          grep -x 'feature:android.software.leanback' "$out/features.txt"
+          key() { dev shell input keyevent "$@"; }
+          screen() { dev exec-out screencap -p > "$out/$1.png"; }
+          hierarchy() {
+            local path=/data/local/tmp/cajuz-focus.xml
+            dev shell uiautomator dump "$path" >/dev/null
+            dev exec-out cat "$path" > "$out/$1.xml"
+          }
+          resumed() {
+            local component="$1"
+            for i in {1..10}; do
+              dev shell dumpsys activity activities > "$out/activities.txt"
+              if grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$out/activities.txt" | grep -Fq "$component"; then return 0; fi
+              sleep 1
+            done
+            grep -Ei 'resumed|focused' "$out/activities.txt" | tail -10 || true
+            return 1
+          }
+          opening() {
+            key KEYCODE_DPAD_CENTER
+            sleep 2
+            hierarchy "$1"
+            python3 - "$out/$1.xml" <<'PY'
+          from xml.etree import ElementTree as ET
+          import sys
+          assert any(node.get('text') == 'Recentes' for node in ET.parse(sys.argv[1]).iter('node')), 'Drawer unavailable'
+          PY
+          }
+          order() {
+            hierarchy "$1"
+            screen "$1"
+            python3 - "$out/$1.xml" "$2" "$3" <<'PY'
+          from xml.etree import ElementTree as ET
+          import re
+          import sys
+          nodes = list(ET.parse(sys.argv[1]).iter('node'))
+          def bounds(letter):
+              text = '00 Cajuz Fixture ' + letter
+              hits = [n for n in nodes if n.get('text') == text]
+              assert len(hits) == 1, (text, len(hits))
+              return tuple(map(int, re.findall(r'\d+', hits[0].attrib['bounds'])))
+          first, second = bounds(sys.argv[2]), bounds(sys.argv[3])
+          assert first[1] == second[1] and first[0] < second[0], (first, second)
+          PY
+          }
+          home=br.com.cajuz.tv/.HomeActivity
+          a=br.com.cajuz.fixture.a/.FixtureActivity
+          b=br.com.cajuz.fixture.b/.FixtureActivity
+          resumed "$home"
+          # Home starts on the hero; next two rows are Favorites and Apps. Rightmost tile
+          # of Apps is "Todos os apps". Fresh preferences ensure no saved custom folders.
+          key KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN
+          for i in {1..18}; do key KEYCODE_DPAD_RIGHT; done
+          screen opener
+          opening seed-a-drawer
+          key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_CENTER
+          resumed "$a"
+          key KEYCODE_BACK
+          resumed "$home"
+          opening seed-b-drawer
+          key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_CENTER
+          resumed "$b"
+          key KEYCODE_BACK
+          resumed "$home"
+          opening before-recents
+          key KEYCODE_DPAD_CENTER
+          sleep 1
+          order before B A
+          key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_CENTER
+          resumed "$a"
+          key KEYCODE_BACK
+          resumed "$home"
+          sleep 1
+          order after A B
+          # Without moving, OK must open A again. If position 1 were restored it would open B.
+          key KEYCODE_DPAD_CENTER
+          resumed "$a"
+          key KEYCODE_BACK
+          resumed "$home"
+
+          sleep 1
+          order before-uninstall A B
+          key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_CENTER
+          resumed "$b"
+          old_pid="$(dev shell pidof br.com.cajuz.tv:home | tr -d '\r')"
+          [[ "$old_pid" =~ ^[0-9]+$ ]]
+          dev uninstall br.com.cajuz.fixture.b | tee "$out/uninstall-b.txt"
+          grep -q Success "$out/uninstall-b.txt"
+          ! dev shell pm path br.com.cajuz.fixture.b | grep -q package:
+          if ! resumed "$home"; then
+            dev shell am start -W -n "$home" | tee "$out/return-after-uninstall.txt"
+            resumed "$home"
+          fi
+          new_pid="$(dev shell pidof br.com.cajuz.tv:home | tr -d '\r')"
+          echo "$old_pid -> $new_pid" | tee "$out/home-pid.txt"
+          test "$old_pid" = "$new_pid"
+          sleep 2
+          hierarchy missing-root
+          screen missing-root
+          python3 - "$out/missing-root.xml" <<'PARSE'
+          from xml.etree import ElementTree as ET
+          import sys
+          labels=[n.get('text') for n in ET.parse(sys.argv[1]).iter('node')]
+          assert labels.count('Recentes')==1 and '00 Cajuz Fixture B' not in labels,labels
+          PARSE
+          key KEYCODE_DPAD_CENTER
+          sleep 2
+          hierarchy missing-folder
+          screen missing-folder
+          resumed "$home"
+          python3 - "$out/missing-folder.xml" <<'PARSE'
+          from xml.etree import ElementTree as ET
+          import sys
+          labels=[n.get('text') for n in ET.parse(sys.argv[1]).iter('node')]
+          assert labels.count('00 Cajuz Fixture A')==1 and '00 Cajuz Fixture B' not in labels,labels
+          PARSE
+          echo 'PASS: after removing the opened package B, focus returned to the Recentes folder, and OK opened that folder without launching A.'
+          key KEYCODE_BACK
+          sleep 1
+          key KEYCODE_BACK
+          sleep 1
+          dev install --no-streaming "$RUNNER_TEMP/cajuz-fixture-apps/fixture-b.apk" | tee "$out/reinstall-b.txt"
+          grep -q Success "$out/reinstall-b.txt"
+          opened=0
+          for i in {1..3}; do
+            if opening installed-again-root; then opened=1; break; fi
+          done
+          test "$opened" = 1
+          # Reopen B through the drawer, then revisit Recentes. Whether the prior uninstall
+          # erased its history entry or hid it is not an acceptance condition.
+          key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_CENTER
+          resumed "$b"
+          key KEYCODE_BACK
+          resumed "$home"
+          opening final-root
+          key KEYCODE_DPAD_CENTER
+          sleep 2
+          order final-recents B A
+          echo 'PASS: after reinstall and opening B again, Recentes showed B then A, each exactly once.'
+
+          RECENTS_FIXTURE
+      - name: Boot isolated Android TV using the proven upgrade recipe
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          avdmanager="$(dirname "$sdk")/avdmanager"
+          images='system-images;android-36;android-tv;x86_64'
+          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
+          "$sdk" 'emulator' 'platform-tools' "$images"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-recents-evidence"
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for i in {1..100}; do
+            if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
+               [[ "$(timeout 10 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] &&
+               timeout 15 "$adb" -s emulator-5554 shell pm list features > "$RUNNER_TEMP/atv-features" 2>/dev/null &&
+               grep -qx 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"; then
+              echo 'Android TV ready: ADB online, boot complete, Leanback present.'
+              exit 0
+            fi
+            sleep 3
+          done
+          "$adb" devices -l || true
+          tail -35 "$RUNNER_TEMP/emulator.log"
+          exit 1
+      - name: Exercise Recentes using synthetic installed packages and D-pad
+        run: |
+          set -euo pipefail
+          adb="$ANDROID_HOME/platform-tools/adb"
+          pkg=br.com.cajuz.tv
+          cmp="$pkg/.HomeActivity"
+          evidence="$RUNNER_TEMP/cajuz-recents-evidence"
+          dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
+          trap 'rc=$?; echo "Playback CI stopped at line $LINENO (exit $rc)"; timeout 8 "$adb" devices -l || true; tail -25 "$RUNNER_TEMP/emulator.log" || true; exit "$rc"' ERR
+          install_push() {
+            local input="$1" name="$2" package="$3" rc=0
+            echo "=== Push-install $name using adb install --no-streaming ==="
+            local install_pid attempt focus_file
+            timeout --kill-after=5s 120 "$adb" -s emulator-5554 install --no-streaming "$input" > "$evidence/install-$name.txt" 2>&1 &
+            install_pid=$!
+            focus_file="$evidence/during-$name-window.txt"
+            for attempt in {1..16}; do
+              kill -0 "$install_pid" 2>/dev/null || break
+              timeout 5 "$adb" -s emulator-5554 shell dumpsys window > "$focus_file" || true
+              if grep -E 'mCurrentFocus=.*PlayProtectDialogsActivity' "$focus_file"; then
+                echo "Play Protect dialog focused during $name install. Capturing only; no input sent."
+                timeout 12 "$adb" -s emulator-5554 exec-out screencap -p > "$evidence/during-$name-play-protect.png" || true
+                if timeout 18 "$adb" -s emulator-5554 shell uiautomator dump /data/local/tmp/cajuz-install-dialog.xml; then
+                  timeout 7 "$adb" -s emulator-5554 exec-out cat /data/local/tmp/cajuz-install-dialog.xml > "$evidence/during-$name-play-protect.xml" || true
+                fi
+                break
+              fi
+              sleep 3
+            done
+            wait "$install_pid" || rc=$?
+            cat "$evidence/install-$name.txt"
+            if [[ "$rc" -ne 0 ]] || ! grep -qx 'Success' <(tr -d '\r' < "$evidence/install-$name.txt"); then
+              echo "Installer did not report success for $name (exit $rc)"
+              timeout 15 "$adb" -s emulator-5554 logcat -d -t 200 -s PackageInstaller PackageInstallerSession PackageManager installd > "$evidence/install-system.txt" || true
+              timeout 12 "$adb" -s emulator-5554 shell dumpsys window > "$evidence/install-window.txt" || true
+              return 1
+            fi
+            dev shell pm path "$package" | grep -F 'package:'
+          }
+          echo "=== Canary: install and launch a tiny independent TV app first ==="
+          install_push "$RUNNER_TEMP/cajuz-fixture-apps/fixture-a.apk" fixture-a br.com.cajuz.fixture.a
+          dev shell am start -W -n br.com.cajuz.fixture.a/.FixtureActivity | tee "$evidence/canary-am.txt"
+          grep -F 'Status: ok' "$evidence/canary-am.txt"
+          dev shell am force-stop br.com.cajuz.fixture.a
+          timeout 25 "$adb" -s emulator-5554 exec-out screencap -p > "$evidence/00-boot.png" || true
+          echo "=== Install alpha18 debug after independent canary ==="
+          stat -c "candidate APK bytes=%s" new/app/build/outputs/apk/debug/app-debug.apk
+          sha256sum new/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging new/app/build/outputs/apk/debug/app-debug.apk > "$evidence/candidate-badging.txt"
+          grep -Fx "targetSdkVersion:'34'" "$evidence/candidate-badging.txt"
+          grep -Fx "sdkVersion:'26'" "$evidence/candidate-badging.txt"
+          grep -E "^package: name='br\\.com\\.cajuz\\.tv' versionCode='49'" "$evidence/candidate-badging.txt"
+          install_push new/app/build/outputs/apk/debug/app-debug.apk alpha18 "$pkg"
+          dev shell wm size 1280x720
+          dev shell wm density 240
+          dev shell wm size > "$evidence/display-size.txt"
+          grep -F '1280x720' "$evidence/display-size.txt"
+          install_push "$RUNNER_TEMP/cajuz-fixture-apps/fixture-b.apk" fixture-b br.com.cajuz.fixture.b
+          dev shell run-as "$pkg" mkdir -p files shared_prefs
+          cat <<'LIBRARY' | dev shell -T "run-as $pkg tee files/library.json >/dev/null"
+          {"sources":[{"id":"fixture","name":"Lista isolada","url":"","epg":"","enabled":true,"channels":[{"id":"fixture-channel","name":"Canal sintético","group":"Fixtures","logo":"","url":"http://10.0.2.2:9/unused","country":"BR","number":1}]}],"hidden":[],"favorites":["channel:BR:fixture-channel"],"hiddenGroups":[],"hiddenCountries":[],"shownChannels":[]}
+          LIBRARY
+          printf '%s\n' '<map><boolean name="seeded" value="true"/><boolean name="ramysSeeded" value="true"/></map>' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_defaults.xml >/dev/null"
+          printf '%s\n' '<map><string name="startup">idle</string></map>' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_options.xml >/dev/null"
+          dev shell am start -W -n "$cmp" | tee "$evidence/launch-cajuz.txt"
+          sleep 4
+          bash "$RUNNER_TEMP/check-recents.sh" "$evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cajuz-tv-recents-package-change-evidence
+          path: ${{ runner.temp }}/cajuz-recents-evidence/
