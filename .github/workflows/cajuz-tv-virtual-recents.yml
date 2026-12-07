@@ -283,48 +283,60 @@ jobs:
           # This confirms the restored element opens the drawer, not which opener owns focus.
           opening reopened-by-restored-tile
           echo 'PASS: Recentes moved A from second to first and OK relaunched A without a directional key.'
-          # A second case: kill a cached launcher process while fixture A is in
-          # front, then reopen without any saved intent extras. The drawer route
-          # is transient, but the package history must still be available.
+          # A full reboot is deliberate here: am kill kept the launcher alive
+          # even with a fixture in front. Verify actual Android restart and
+          # persistence, not OS reclamation of an individual cached process.
           key KEYCODE_DPAD_CENTER
-          order before-process-loss A B
+          order before-boot A B
           key KEYCODE_DPAD_CENTER
           resumed "$a"
-          proc='br.com.cajuz.tv:home'
-          process_id() {
-            dev shell ps -A -o PID,NAME | awk -v p="$proc" '$2 == p {print $1}'
-          }
-          old_pid="$(process_id)"
-          test -n "$old_pid"
-          printf 'Previous launcher PID: %s\n' "$old_pid"
-          dev shell am kill br.com.cajuz.tv
-          for i in {1..12}; do
-            p="$(process_id)"
-            if [[ -z "$p" ]]; then break; fi
+          recent_file() { dev shell run-as br.com.cajuz.tv cat files/recent-apps; }
+          recent_file > "$out/before-boot-recent.txt"
+          printf 'br.com.cajuz.fixture.a\nbr.com.cajuz.fixture.b\n' > "$out/expected-fixture-order.txt"
+          cmp "$out/expected-fixture-order.txt" "$out/before-boot-recent.txt"
+          for path in files/library.json shared_prefs/cajuz_playback.xml; do
+            dev shell run-as br.com.cajuz.tv cat "$path" > "$out/before-boot-$(basename "$path")"
+          done
+          boot_count() { dev shell settings get global boot_count | tr -d '\r'; }
+          before_boot="$(boot_count)"
+          [[ "$before_boot" =~ ^[0-9]+$ ]]
+          dev reboot
+          ready=0
+          for i in {1..80}; do
+            now="$(boot_count 2>/dev/null)" || { sleep 3; continue; }
+            if [[ "$now" =~ ^[0-9]+$ && "$now" != "$before_boot" ]] && \
+                [[ "$(dev shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then
+              ready=1
+              printf 'Android boot_count changed %s to %s\n' "$before_boot" "$now"
+              break
+            fi
+            sleep 3
+          done
+          [[ "$ready" = 1 ]]
+          dev shell am start -W -n "$home" | tee "$out/reboot-home-am.txt"
+          grep -F 'Status: ok' "$out/reboot-home-am.txt"
+          resumed "$home"
+          for i in {1..5}; do
+            hierarchy home-after-reboot
+            if has_text home-after-reboot 'Apps fixados' 2>/dev/null; then break; fi
             sleep 1
           done
-          if [[ -n "$p" ]]; then
-            echo 'INCONCLUSIVE: Android did not kill the launcher background process.'
-            exit 2
-          fi
-          resumed "$a"
-          dev shell am start -W -n "$home" | tee "$out/process-reopen-am.txt"
-          grep -F 'Status: ok' "$out/process-reopen-am.txt"
-          resumed "$home"
-          new_pid="$(process_id)"
-          test -n "$new_pid" && test "$new_pid" != "$old_pid"
-          printf 'Recreated launcher PID: %s\n' "$new_pid"
-          hierarchy home-after-process-death
-          screen home-after-process-death
-          has_text home-after-process-death 'Apps fixados'
-          if has_text home-after-process-death 'Recentes' 2>/dev/null; then
-            echo 'Unexpected stale drawer after launcher process loss.'
+          has_text home-after-reboot 'Apps fixados'
+          screen home-after-reboot
+          if has_text home-after-reboot 'Recentes' 2>/dev/null; then
+            echo 'Unexpected stale drawer after device reboot.'
             exit 1
           fi
-          open_from_hero after-process-drawer
+          open_from_hero after-boot-drawer
           key KEYCODE_DPAD_CENTER
-          order persisted-after-process-death A B
-          echo 'PASS: launcher returned to Home with a fresh process, and Recentes retained A then B.'
+          order persisted-after-reboot A B
+          recent_file > "$out/after-boot-recent.txt"
+          cmp "$out/before-boot-recent.txt" "$out/after-boot-recent.txt"
+          for path in files/library.json shared_prefs/cajuz_playback.xml; do
+            dev shell run-as br.com.cajuz.tv cat "$path" > "$out/after-boot-$(basename "$path")"
+            cmp "$out/before-boot-$(basename "$path")" "$out/after-boot-$(basename "$path")"
+          done
+          echo 'PASS: real Android TV emulator reboot restored Home with no stale drawer and retained Recents, lists, favorites and last channel.'
           FOCUS_SCRIPT
       - name: Boot isolated Android TV using the proven upgrade recipe
         run: |
