@@ -272,7 +272,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     boolean homeRemote(KeyEvent e){return section.equals("Início")&&tvHome.onRemote(e);}
     boolean onKey(KeyEvent e){if(homeRemote(e))return true;if(e.getKeyCode()==KeyEvent.KEYCODE_BACK&&!section.equals("Início")){if(e.getAction()==KeyEvent.ACTION_UP){select("Início");}return true;}return false;}
     void resume(){active=true;startPackageObserver();tvHome.refreshApps(null);rebuildMenu();applyMenuMode();loadChannels();if(section.equals("Início"))tvHome.resume();firstResume=false;}
-    void pause(){active=false;channelGeneration++;watchGeneration++;tvHome.pause();handler.removeCallbacks(tick);handler.removeCallbacks(refreshHome);}
+    void pause(){active=false;MainActivity.playlistCommitListeners.remove(playlistCommitted);channelGeneration++;watchGeneration++;tvHome.pause();handler.removeCallbacks(tick);handler.removeCallbacks(refreshHome);}
     void destroy(){dead=true;stopPackageObserver();pause();tvHome.destroy();channelReader.shutdownNow();logoReader.shutdownNow();watchReader.shutdownNow();watchArt.close();logos.evictAll();handler.removeCallbacksAndMessages(null);if(getViewTreeObserver().isAlive())getViewTreeObserver().removeOnGlobalFocusChangeListener(focusWatcher);recs.removeListener(this);}
     public void onRecs(){if(dead||!active)return;handler.post(()->{if(dead||!active)return;if(section.equals("Início")){refreshTv();return;}if(section.equals("Filmes")||section.equals("Séries")){refreshArtwork();View focused=findFocus();if(!catalogStamp().equals(renderedCatalog)&&(focused==null||isInMenu(focused)||recImages.isEmpty()))render(false);}});}
 }
