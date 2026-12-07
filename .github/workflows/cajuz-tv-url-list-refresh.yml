@@ -208,7 +208,7 @@ jobs:
             dev shell am force-stop "$pkg"
             dev shell run-as "$pkg" mkdir -p files shared_prefs
             cat <<'DATA' | dev shell -T "run-as $pkg tee files/library.json >/dev/null"
-          {"sources":[{"id":"fixture-a","name":"Fixture Lista A","url":"","epg":"","enabled":true,"channels":[{"id":"fixture-a.br","name":"Cajuz Fixture A","group":"Fixtures","logo":"","url":"http://10.0.2.2:18947/a/index.m3u8","country":"BR"}]},{"id":"fixture-b","name":"Fixture Lista B","url":"http://10.0.2.2:18947/fixture-list.m3u","epg":"","enabled":true,"channels":[{"id":"fixture-b.br","name":"Cajuz Fixture B","group":"Fixtures","logo":"","url":"http://10.0.2.2:18947/b/index.m3u8","country":"BR"}]}],"hidden":[],"favorites":["channel:BR:fixture-a.br","channel:BR:fixture-b.br"],"hiddenGroups":[],"hiddenCountries":[],"shownChannels":[]}
+          {"sources":[{"id":"fixture-a","name":"Fixture Lista A","url":"","epg":"","enabled":true,"channels":[{"id":"fixture-a.br","name":"Cajuz Fixture A","group":"Fixtures","logo":"","url":"http://10.0.2.2:18947/a/index.m3u8","country":"BR","number":0}]},{"id":"fixture-b","name":"Fixture Lista B","url":"http://10.0.2.2:18947/fixture-list.m3u","epg":"","enabled":true,"channels":[{"id":"fixture-b.br","name":"Cajuz Fixture B","group":"Fixtures","logo":"","url":"http://10.0.2.2:18947/b/index.m3u8","country":"BR","number":0}]}],"hidden":[],"favorites":["channel:BR:fixture-a.br","channel:BR:fixture-b.br"],"hiddenGroups":[],"hiddenCountries":[],"shownChannels":[]}
           DATA
             cat <<'DATA' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_playback.xml >/dev/null"
           <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
@@ -388,7 +388,7 @@ jobs:
           }
           await_refresh_focus() {
             for ((j=0;j<7;j++)); do
-              if capture "$1" && focus_refresh "$1" "$2"; then return 0; fi
+              if capture "$1" && focus_refresh "$1" "$2" 2>/dev/null; then return 0; fi
               sleep 1
             done
             return 1
