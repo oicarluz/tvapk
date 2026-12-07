@@ -1,7 +1,8 @@
 package br.com.cajuz.tv
 
 /** Static Home content: this candidate is never passed to Media3 until the policy allows it. */
-internal data class HomeStartCard(val action:ResumePolicy.Action,val channel:MainActivity.Channel?=null){
+internal data class HomeStartCard(val action:ResumePolicy.Action,val channel:MainActivity.Channel?=null,
+    val awaitingChoiceWithLastAvailable:Boolean=false){
     val title:String get()=when(action){
         ResumePolicy.Action.CONFIGURE->"Configurar listas IPTV"
         ResumePolicy.Action.CHOOSE,ResumePolicy.Action.MISSING->"Escolher canal"
@@ -10,7 +11,8 @@ internal data class HomeStartCard(val action:ResumePolicy.Action,val channel:Mai
     }
     val detail:String get()=when(action){
         ResumePolicy.Action.CONFIGURE->"Nenhum canal disponível"
-        ResumePolicy.Action.MISSING->"O último canal não está mais disponível"
+        ResumePolicy.Action.MISSING->if(awaitingChoiceWithLastAvailable)"Abra a Biblioteca e escolha o que assistir"
+            else "O último canal não está mais disponível"
         ResumePolicy.Action.CHOOSE->"Abra a Biblioteca e escolha o que assistir"
         else->""
     }
