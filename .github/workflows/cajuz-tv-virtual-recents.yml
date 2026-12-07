@@ -376,15 +376,17 @@ jobs:
           printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
           "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
-          timeout 300 "$adb" wait-for-device
-          for i in {1..80}; do
-            if [[ "$(timeout 10 "$adb" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then
-              timeout 15 "$adb" shell pm list features > "$RUNNER_TEMP/atv-features"
-              grep -x 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"
+          for i in {1..100}; do
+            if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
+               [[ "$(timeout 10 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] &&
+               timeout 15 "$adb" -s emulator-5554 shell pm list features > "$RUNNER_TEMP/atv-features" 2>/dev/null &&
+               grep -qx 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"; then
+              echo 'Android TV ready: ADB online, boot complete, Leanback present.'
               exit 0
             fi
             sleep 3
           done
+          "$adb" devices -l || true
           tail -35 "$RUNNER_TEMP/emulator.log"
           exit 1
       - name: Install independent canary, then exercise the Recents navigation
