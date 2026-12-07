@@ -55,7 +55,7 @@ jobs:
             mkdir -p "$dir/classes" "$dir/dex"
             cat > "$dir/AndroidManifest.xml" <<XML
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$pkg">
-            <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
+            <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
             <uses-feature android:name="android.software.leanback" android:required="true" />
             <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
             <application android:label="$label" android:allowBackup="false">
@@ -337,9 +337,11 @@ jobs:
           <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
           <map><string name="startup">idle</string></map>
           DATA
+          dev shell am start -W -n "$cmp" | tee "$evidence/alpha14-am.txt"
+          grep -F 'Status: ok' "$evidence/alpha14-am.txt"
+          dev shell dumpsys activity activities > "$evidence/alpha14-launch.txt"
+          grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$evidence/alpha14-launch.txt" | grep -F "$pkg"
           install_push "$RUNNER_TEMP/cajuz-fixture-apps/fixture-b.apk" fixture-b br.com.cajuz.fixture.b
-          dev shell am start -W -n "$cmp" | tee "$RUNNER_TEMP/recents-am"
-          grep -F 'Status: ok' "$RUNNER_TEMP/recents-am"
           bash "$RUNNER_TEMP/prove-recents-focus.sh" "$RUNNER_TEMP/cajuz-recents-evidence"
       - uses: actions/upload-artifact@v4
         if: always()
