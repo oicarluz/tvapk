@@ -1,0 +1,129 @@
+name: Cajuz TV isolated Android TV upgrade smoke
+on:
+  push:
+    branches: [sage/android-tv-upgrade-smoke]
+    paths: [.github/workflows/cajuz-tv-virtual-smoke.yml]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5e3815934a2ae949ce0a64f8f60578d8aa4193c0
+          path: new
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a09c86e02dcd644ed59cca8301309c2e839789b9
+          path: old
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: eb943afe0b713b2b947c096ee1e7ff0ee0430a40
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Assemble both debug builds under one disposable signer
+        run: |
+          set -euo pipefail
+          for project in old new; do
+            (cd "$project"
+             python3 tools/prepare-launcher.py ../upstream
+             gradle :app:assembleDebug --stacktrace)
+          done
+      - name: Boot a disposable official Android TV emulator
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          avdmanager="$(dirname "$sdk")/avdmanager"
+          images='system-images;android-36;android-tv;x86_64'
+          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
+          "$sdk" 'emulator' 'platform-tools' "$images"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          timeout 300 "$adb" wait-for-device
+          for i in {1..80}; do
+            if [[ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then
+              "$adb" shell pm list features | grep -E 'android.software.leanback'
+              exit 0
+            fi
+            sleep 3
+          done
+          tail -35 "$RUNNER_TEMP/emulator.log"
+          exit 1
+      - name: Upgrade without uninstalling and verify the real app data paths
+        run: |
+          set -euo pipefail
+          adb="$ANDROID_HOME/platform-tools/adb"
+          pkg=br.com.cajuz.tv
+          cmp="$pkg/.HomeActivity"
+          "$adb" shell input keyevent 82
+          "$adb" install old/app/build/outputs/apk/debug/app-debug.apk
+          "$adb" shell am force-stop "$pkg"
+          "$adb" shell run-as "$pkg" mkdir -p files shared_prefs
+          cat <<'DATA' | "$adb" shell -T "run-as $pkg tee files/library.json >/dev/null"
+          {"sources":[{"id":"fixture","name":"Lista de teste Cajuz","url":"","epg":"","enabled":true,"channels":[{"id":"Fixture.br","name":"Canal de teste Cajuz","group":"Teste","logo":"","url":"http://127.0.0.1:9/padrao.m3u8","country":"BR"}]}],"hidden":[],"favorites":["channel:BR:fixture.br"],"hiddenGroups":[],"hiddenCountries":[],"shownChannels":[]}
+          DATA
+          cat <<'DATA' | "$adb" shell -T "run-as $pkg tee shared_prefs/cajuz_playback.xml >/dev/null"
+          <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+          <map><string name="last_channel">fixture|Fixture.br</string><string name="last_identity">channel:BR:fixture.br</string></map>
+          DATA
+          cat <<'DATA' | "$adb" shell -T "run-as $pkg tee shared_prefs/cajuz_defaults.xml >/dev/null"
+          <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+          <map><boolean name="seeded" value="true"/><boolean name="ramysSeeded" value="true"/></map>
+          DATA
+          cat <<'DATA' | "$adb" shell -T "run-as $pkg tee shared_prefs/cajuz_options.xml >/dev/null"
+          <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+          <map><string name="startup">idle</string></map>
+          DATA
+          first_install() { "$adb" shell dumpsys package "$pkg" | sed -n 's/^[[:space:]]*firstInstallTime=//p' | sed -n '1p'; }
+          capture() {
+            "$adb" shell run-as "$pkg" cat files/library.json > "$RUNNER_TEMP/$1.library"
+            "$adb" shell run-as "$pkg" cat shared_prefs/cajuz_playback.xml > "$RUNNER_TEMP/$1.playback"
+          }
+          open_home() {
+            "$adb" shell am start -W -n "$cmp" | tee "$RUNNER_TEMP/$1.am"
+            grep -F 'Status: ok' "$RUNNER_TEMP/$1.am"
+            for i in {1..15}; do
+              "$adb" shell dumpsys activity activities > "$RUNNER_TEMP/$1.activities"
+              if grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$RUNNER_TEMP/$1.activities" | grep -Fq "$cmp"; then return 0; fi
+              sleep 2
+            done
+            return 1
+          }
+          "$adb" logcat -c
+          orig="$(first_install)"
+          test -n "$orig"
+          capture before
+          open_home old
+          "$adb" shell dumpsys package "$pkg" | grep -F 'versionCode=43'
+          "$adb" shell am force-stop "$pkg"
+          "$adb" install -r new/app/build/outputs/apk/debug/app-debug.apk
+          "$adb" shell dumpsys package "$pkg" | grep -F 'versionCode=44'
+          test "$orig" = "$(first_install)"
+          capture upgraded
+          cmp "$RUNNER_TEMP/before.library" "$RUNNER_TEMP/upgraded.library"
+          cmp "$RUNNER_TEMP/before.playback" "$RUNNER_TEMP/upgraded.playback"
+          open_home new
+          capture startup
+          cmp "$RUNNER_TEMP/before.library" "$RUNNER_TEMP/startup.library"
+          cmp "$RUNNER_TEMP/before.playback" "$RUNNER_TEMP/startup.playback"
+          "$adb" logcat -d -b crash > "$RUNNER_TEMP/cajuz-crashes"
+          ! grep -F "Process: $pkg" "$RUNNER_TEMP/cajuz-crashes"
+          echo 'PASS: TV launcher resumed on builds 43 and 44; debug upgrade retained fixture, favorites and last channel.'
