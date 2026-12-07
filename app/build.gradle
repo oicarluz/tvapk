@@ -2,7 +2,7 @@ plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android'; id 'o
 android {
  namespace 'br.com.cajuz.tv'
  compileSdk 35
- defaultConfig { applicationId 'br.com.cajuz.tv'; minSdk 26; targetSdk 34; versionCode 46; versionName '1.4.1-alpha15' }
+ defaultConfig { applicationId 'br.com.cajuz.tv'; minSdk 26; targetSdk 34; versionCode 47; versionName '1.4.1-alpha16' }
  buildFeatures { compose true }
  kotlinOptions { jvmTarget = '17' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
