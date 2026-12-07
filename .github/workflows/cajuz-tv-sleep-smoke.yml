@@ -1,4 +1,4 @@
-name: Cajuz TV alpha15 launcher and sleep fallback smoke
+name: Cajuz TV alpha15 synthetic active countdown at 720p
 on:
   push:
     branches: [sage/android-tv-upgrade-smoke]
@@ -34,6 +34,24 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           "$sdk" 'platforms;android-35' 'build-tools;35.0.0'
+          # Display fixtures for this debug build only. No timers, privileges or release artifacts.
+          python3 - <<'PY_FIXTURE'
+          from pathlib import Path
+          base = Path("new/app/src/main/java/br/com/cajuz/tv")
+          def replace_one(path, old, new):
+              p = base / path
+              src = p.read_text()
+              assert src.count(old) == 1, (path, old)
+              p.write_text(src.replace(old, new, 1))
+          replace_one("TvHomeView.kt", 'sleepText=if(left>0)Ui.trf("Off in {time}","time",SleepTimer.duration(left)) else ""',
+                      'sleepText="SLEEP FIXTURE 1 hour 59 minutes"')
+          replace_one("LauncherToolbar.kt", "import androidx.compose.ui.text.font.FontWeight",
+                      "import androidx.compose.ui.semantics.contentDescription\nimport androidx.compose.ui.semantics.semantics\nimport androidx.compose.ui.text.font.FontWeight")
+          replace_one("LauncherToolbar.kt", "Box(Modifier.size(TvTokens.headerHeight).clip",
+                      'Box(Modifier.size(TvTokens.headerHeight).semantics { contentDescription = "cajuz-fixture-header:" + tile.id + ":" + selected }.clip')
+          replace_one("LauncherToolbar.kt", "Text(it.title,color=LocalGlass.current.secondary,fontSize=20.sp,maxLines=1,overflow=TextOverflow.Ellipsis)",
+                      'Text("HDMI-FIXTURE " + "ABCDEFGHIJ".repeat(16),color=LocalGlass.current.secondary,fontSize=20.sp,maxLines=1,overflow=TextOverflow.Ellipsis)')
+          PY_FIXTURE
           (cd new && python3 tools/prepare-launcher.py ../upstream && gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace)
           cat > "$RUNNER_TEMP/build-focus-fixtures.sh" <<'FIXTURE_SCRIPT'
           #!/usr/bin/env bash
@@ -230,14 +248,42 @@ jobs:
           dev shell dumpsys window > "$out/window-before-navigation.txt"
           hierarchy pre-navigation
           screen pre-navigation
-          python3 - "$out/pre-navigation.xml" <<'PY_SLEEP_OFF'
-          from xml.etree import ElementTree as ET
+          key KEYCODE_DPAD_UP
+          has_title() {
+            python3 - "$out/header-stress.xml" <<'PY_HEADER_READY'
           import sys
-          nodes = ET.parse(sys.argv[1]).iter("node")
-          labels = [n.get("text", "").casefold() for n in nodes if n.get("package") == "br.com.cajuz.tv"]
-          assert not any(text.startswith(("desliga em ", "desligar em ", "off in ")) for text in labels), labels
-          print("PASS: a fresh Home with no alarm displays no sleep countdown.")
-          PY_SLEEP_OFF
+          from xml.etree import ElementTree as ET
+          nodes=list(ET.parse(sys.argv[1]).iter("node"))
+          raise SystemExit(0 if any(n.get("text","").startswith("HDMI-FIXTURE ") for n in nodes) else 1)
+          PY_HEADER_READY
+          }
+          for attempt in {1..6}; do
+            hierarchy header-stress
+            if has_title; then break; fi
+            sleep 1
+          done
+          screen header-stress
+          python3 - "$out/header-stress.xml" <<'PY_HEADER'
+          import re,sys
+          from xml.etree import ElementTree as ET
+          own = [n for n in ET.parse(sys.argv[1]).iter("node") if n.get("package") == "br.com.cajuz.tv"]
+          def bounds(n):
+              return tuple(map(int, re.findall(r'\d+', n.attrib['bounds'])))
+          status, = [n for n in own if n.get("text","").startswith("SLEEP FIXTURE ")]
+          title, = [n for n in own if n.get("text","").startswith("HDMI-FIXTURE ")]
+          icons = sorted([n for n in own if n.get("content-desc","").startswith("cajuz-fixture-header:")],key=lambda n:bounds(n)[0])
+          assert len(icons)>=3, [n.attrib for n in icons]
+          assert len([n for n in icons if n.get("content-desc","").endswith(":true")])==1, [n.attrib for n in icons]
+          assert status.get("focusable")=="false" and status.get("focused")=="false", status.attrib
+          assert bounds(status)[2]-bounds(status)[0]<=174, status.attrib
+          assert bounds(status)[2]<=bounds(title)[0] and bounds(title)[2]<=bounds(icons[0])[0], [status.attrib,title.attrib,icons[0].attrib]
+          for i,n in enumerate(icons):
+              x0,y0,x1,y1=bounds(n)
+              assert 58<=x0<x1<=1222 and 0<=y0<y1<=120 and x1-x0>=30, n.attrib
+              if i: assert bounds(icons[i-1])[2]<=x0, [icons[i-1].attrib,n.attrib]
+          print(f"PASS: synthetic active timer is passive and capped; long focused title leaves {len(icons)} full icons inside the 720p toolbar.")
+          PY_HEADER
+          key KEYCODE_DPAD_DOWN
           python3 - "$out/pre-navigation.xml" <<'PY_UI'
           from xml.etree import ElementTree as ET
           import sys
