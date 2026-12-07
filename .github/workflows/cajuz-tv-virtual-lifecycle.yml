@@ -1,0 +1,167 @@
+name: Cajuz TV isolated Android TV lifecycle probe
+on:
+  push:
+    branches: [sage/android-tv-upgrade-smoke]
+    paths: [.github/workflows/cajuz-tv-virtual-lifecycle.yml]
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5e3815934a2ae949ce0a64f8f60578d8aa4193c0
+          path: new
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: eb943afe0b713b2b947c096ee1e7ff0ee0430a40
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Assemble disposable instrumented debug build
+        run: |
+          set -euo pipefail
+          cd new
+          python3 tools/prepare-launcher.py ../upstream
+          generated="$(find app/src/main -name HomeActivity.java -type f)"
+          test -f "$generated"
+          python3 - "$generated" <<'PY'
+          """Instrument only the runner's disposable generated HomeActivity; never a release."""
+          from pathlib import Path
+          import sys
+          
+          p = Path(sys.argv[1])
+          src = p.read_text()
+          if p.name != 'HomeActivity.java' or 'handleCajuzTransientRequest' not in src:
+              raise SystemExit('Expected generated Cajuz TV HomeActivity')
+          changes = {
+              "        handleCajuzTransientRequest(getIntent(), savedInstanceState != null);":
+                  '        android.util.Log.i("CajuzLifecycleProbe", "create restored=" + (savedInstanceState != null));\n'
+                  "        handleCajuzTransientRequest(getIntent(), savedInstanceState != null);",
+              "        if (!ResumePolicy.acceptsTransientLaunch(recreating, fromHistory)) return false;":
+                  '        android.util.Log.i("CajuzLifecycleProbe", "request play=" + (channel != null) + " search=" + search + " history=" + fromHistory + " restored=" + recreating + " allowed=" + ResumePolicy.acceptsTransientLaunch(recreating, fromHistory));\n'
+                  "        if (!ResumePolicy.acceptsTransientLaunch(recreating, fromHistory)) return false;",
+              "        super.onDestroy();": '        android.util.Log.i("CajuzLifecycleProbe", "destroy");\n        super.onDestroy();',
+              "        super.onNewIntent(intent);":
+                  '        android.util.Log.i("CajuzLifecycleProbe", "new-intent");\n'
+                  "        super.onNewIntent(intent);"
+          }
+          for original, replacement in changes.items():
+              assert src.count(original) == 1, original
+              src = src.replace(original, replacement, 1)
+          p.write_text(src)
+          PY
+          gradle :app:assembleDebug --stacktrace
+      - name: Boot a disposable official Android TV emulator
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          avdmanager="$(dirname "$sdk")/avdmanager"
+          images='system-images;android-36;android-tv;x86_64'
+          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
+          "$sdk" 'emulator' 'platform-tools' "$images"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          timeout 300 "$adb" wait-for-device
+          for i in {1..80}; do
+            if [[ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then
+              "$adb" shell pm list features | grep -E 'android.software.leanback'
+              exit 0
+            fi
+            sleep 3
+          done
+          tail -35 "$RUNNER_TEMP/emulator.log"
+          exit 1
+      - name: Exercise Activity destruction, recreation and fresh intent
+        run: |
+          set -euo pipefail
+          adb="$ANDROID_HOME/platform-tools/adb"
+          pkg=br.com.cajuz.tv
+          cmp="$pkg/.HomeActivity"
+          dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
+          trap 'rc=$?; echo "Lifecycle failed at line $LINENO (exit $rc)"; timeout 8 "$adb" devices -l || true; tail -25 "$RUNNER_TEMP/emulator.log" || true; exit "$rc"' ERR
+          echo "=== Check Android TV transport ==="
+          dev get-state
+          dev shell getprop sys.boot_completed
+          echo "=== Install instrumented alpha13 debug ==="
+          timeout --kill-after=5s 120 "$adb" -s emulator-5554 install --no-streaming new/app/build/outputs/apk/debug/app-debug.apk
+          echo "=== Write synthetic preferences ==="
+          dev shell am force-stop "$pkg"
+          dev shell run-as "$pkg" mkdir -p files shared_prefs
+          cat <<'DATA' | dev shell -T "run-as $pkg tee files/library.json >/dev/null"
+          {"sources":[{"id":"fixture","name":"Lista de teste Cajuz","url":"","epg":"","enabled":true,"channels":[{"id":"Fixture.br","name":"Canal de teste Cajuz","group":"Teste","logo":"","url":"http://127.0.0.1:9/padrao.m3u8","country":"BR"}]}],"hidden":[],"favorites":["channel:BR:fixture.br"],"hiddenGroups":[],"hiddenCountries":[],"shownChannels":[]}
+          DATA
+          cat <<'DATA' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_playback.xml >/dev/null"
+          <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+          <map><string name="last_channel">fixture|Fixture.br</string><string name="last_identity">channel:BR:fixture.br</string></map>
+          DATA
+          cat <<'DATA' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_defaults.xml >/dev/null"
+          <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+          <map><boolean name="seeded" value="true"/><boolean name="ramysSeeded" value="true"/></map>
+          DATA
+          cat <<'DATA' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_options.xml >/dev/null"
+          <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+          <map><string name="startup">idle</string></map>
+          DATA
+          eventlog="$RUNNER_TEMP/cajuz-lifecycle.txt"
+          events() { dev logcat -d -v brief -s 'CajuzLifecycleProbe:I' '*:S' > "$eventlog"; }
+          seen() {
+            for attempt in {1..10}; do
+              events
+              if grep -Fq "$1" "$eventlog"; then return 0; fi
+              sleep 1
+            done
+            cat "$eventlog"
+            return 1
+          }
+          echo '=== Start with a handled search request ==='
+          dev shell settings put global always_finish_activities 1
+          test "$(dev shell settings get global always_finish_activities | tr -d '\r')" = 1
+          dev logcat -c
+          dev shell am start -W -n "$cmp" --ez cajuz_open_search true | tee "$RUNNER_TEMP/initial-am"
+          grep -F 'Status: ok' "$RUNNER_TEMP/initial-am"
+          seen 'request play=false search=true history=false restored=false allowed=true'
+          echo '=== Background Home in a separate Settings task and observe destruction ==='
+          dev shell am start -W -a android.settings.SETTINGS | tee "$RUNNER_TEMP/settings-am"
+          grep -F 'Status: ok' "$RUNNER_TEMP/settings-am"
+          seen '): destroy'
+          cat "$eventlog"
+          dev logcat -c
+          echo '=== Issue a new search while the previous Home instance is destroyed ==='
+          dev shell am start -W -n "$cmp" --ez cajuz_open_search true | tee "$RUNNER_TEMP/new-am"
+          grep -F 'Status: ok' "$RUNNER_TEMP/new-am"
+          seen '): new-intent'
+          seen 'request play=false search=true history=false restored=false allowed=true'
+          cat "$eventlog"
+          python3 - "$eventlog" <<'PY'
+          from pathlib import Path
+          import sys
+          from re import findall
+          events = findall(r'CajuzLifecycleProbe\s*\(\s*\d+\): (.+)', Path(sys.argv[1]).read_text())
+          print('Observed:', events)
+          created = events.index('create restored=true')
+          delivered = events.index('new-intent')
+          accepted = events.index('request play=false search=true history=false restored=false allowed=true')
+          assert created < delivered < accepted
+          assert not any('allowed=true' in entry and ('play=true' in entry or 'search=true' in entry)
+                         for entry in events[created:delivered])
+          PY
+          dev logcat -d -b crash > "$RUNNER_TEMP/cajuz-crashes"
+          ! grep -F "Process: $pkg" "$RUNNER_TEMP/cajuz-crashes"
+          echo 'PASS: Home recreated from state, then accepted a fresh search through onNewIntent.'
