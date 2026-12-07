@@ -164,15 +164,40 @@ jobs:
             grep -Ei 'resumed|focused' "$out/activities.txt" | tail -10 || true
             return 1
           }
-          opening() {
-            key KEYCODE_DPAD_CENTER
-            sleep 2
-            hierarchy "$1"
-            python3 - "$out/$1.xml" <<'PY'
+          has_text() {
+            python3 - "$out/$1.xml" "$2" <<'PY_MATCH'
           from xml.etree import ElementTree as ET
           import sys
-          assert any(node.get('text') == 'Recentes' for node in ET.parse(sys.argv[1]).iter('node')), 'Drawer unavailable'
-          PY
+          assert any(n.get('package') == 'br.com.cajuz.tv' and n.get('text') == sys.argv[2]
+                     for n in ET.parse(sys.argv[1]).iter('node')), (sys.argv[1], sys.argv[2])
+          PY_MATCH
+          }
+          opening() {
+            key KEYCODE_DPAD_CENTER
+            for attempt in {1..4}; do
+              hierarchy "$1"
+              if has_text "$1" Recentes 2>/dev/null; then return 0; fi
+              sleep 1
+            done
+            screen "$1-failure"
+            has_text "$1" Recentes
+          }
+          open_from_hero() {
+            local stage="$1"
+            resumed "$home"
+            hierarchy "$stage-before-reset"
+            # Seeding uses the normal grid, not the Recentes return path.
+            # Back on launcher Home deliberately restores the hero.
+            has_text "$stage-before-reset" "Apps fixados"
+            key KEYCODE_BACK
+            hierarchy "$stage-on-home"
+            has_text "$stage-on-home" "Apps fixados"
+            key KEYCODE_DPAD_DOWN
+            key KEYCODE_DPAD_DOWN
+            for i in {1..10}; do key KEYCODE_DPAD_RIGHT; done
+            hierarchy "$stage-opener"
+            screen "$stage-opener"
+            opening "$stage"
           }
           order() {
             hierarchy "$1"
@@ -184,7 +209,7 @@ jobs:
           nodes = list(ET.parse(sys.argv[1]).iter('node'))
           def bounds(letter):
               text = '00 Cajuz Fixture ' + letter
-              hits = [n for n in nodes if n.get('text') == text]
+              hits = [n for n in nodes if n.get('text') == text and not n.get('content-desc')]
               assert len(hits) == 1, (text, len(hits))
               return tuple(map(int, re.findall(r'\d+', hits[0].attrib['bounds'])))
           first, second = bounds(sys.argv[2]), bounds(sys.argv[3])
@@ -220,12 +245,12 @@ jobs:
           resumed "$a"
           key KEYCODE_BACK
           resumed "$home"
-          opening seed-b-drawer
+          open_from_hero seed-b-drawer
           key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_CENTER
           resumed "$b"
           key KEYCODE_BACK
           resumed "$home"
-          opening before-recents
+          open_from_hero before-recents
           key KEYCODE_DPAD_CENTER
           sleep 1
           order before B A
@@ -361,9 +386,8 @@ jobs:
           dev shell dumpsys activity activities > "$evidence/alpha14-launch.txt"
           grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$evidence/alpha14-launch.txt" | grep -F "$pkg"
           install_push "$RUNNER_TEMP/cajuz-fixture-apps/fixture-b.apk" fixture-b br.com.cajuz.fixture.b
-          set +e
-          bash "$RUNNER_TEMP/prove-recents-focus.sh" "$RUNNER_TEMP/cajuz-recents-evidence"
-          status=$?
+          status=0
+          bash "$RUNNER_TEMP/prove-recents-focus.sh" "$RUNNER_TEMP/cajuz-recents-evidence" || status=$?
           dev shell dumpsys window > "$evidence/window-after-remote.txt" || true
           dev shell dumpsys activity activities > "$evidence/activities-after-remote.txt" || true
           dev logcat -b crash -d > "$evidence/crash-buffer.txt" || true
