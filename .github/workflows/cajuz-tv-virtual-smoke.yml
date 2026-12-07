@@ -12,12 +12,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5e3815934a2ae949ce0a64f8f60578d8aa4193c0
+          ref: 18356befb60565aa62f534419fcdcca26a2005e6
           path: new
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: a09c86e02dcd644ed59cca8301309c2e839789b9
+          ref: 5e3815934a2ae949ce0a64f8f60578d8aa4193c0
           path: old
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -36,6 +36,9 @@ jobs:
       - name: Assemble both debug builds under one disposable signer
         run: |
           set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          "$sdk" 'build-tools;35.0.0' 'platforms;android-35'
           for project in old new; do
             (cd "$project"
              python3 tools/prepare-launcher.py ../upstream
@@ -49,7 +52,10 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           avdmanager="$(dirname "$sdk")/avdmanager"
-          images='system-images;android-36;android-tv;x86_64'
+          "$sdk" --list > "$RUNNER_TEMP/sdk-catalog.txt"
+          images="$(awk -F'|' '/system-images;android-(34|35);(android-tv|google-tv);x86_64/{gsub(/[[:space:]]/,"",$1); print $1}' "$RUNNER_TEMP/sdk-catalog.txt" | sort -u | head -1)"
+          test -n "$images" || { echo 'No Android TV API 34/35 x86_64 image available; no install attempted.'; exit 1; }
+          echo "Using official image $images"
           (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
           "$sdk" 'emulator' 'platform-tools' "$images"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
@@ -75,10 +81,18 @@ jobs:
           cmp="$pkg/.HomeActivity"
           dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
           trap 'rc=$?; echo "Smoke failed at line $LINENO (exit $rc)"; timeout 8 "$adb" devices -l || true; tail -25 "$RUNNER_TEMP/emulator.log" || true; exit "$rc"' ERR
+          sdkver="$(dev shell getprop ro.build.version.sdk | tr -d '\r')"
+          [[ "$sdkver" == 34 || "$sdkver" == 35 ]]
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          test -x "$bt/apksigner"
+          signer() { "$bt/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
+          from="$(signer old/app/build/outputs/apk/debug/app-debug.apk)"
+          to="$(signer new/app/build/outputs/apk/debug/app-debug.apk)"
+          test -n "$from" && test "$from" = "$to"
           echo "=== Check Android TV transport ==="
           dev get-state
           dev shell getprop sys.boot_completed
-          echo "=== Install alpha12 ==="
+          echo "=== Install alpha13 ==="
           timeout --kill-after=5s 120 "$adb" -s emulator-5554 install --no-streaming old/app/build/outputs/apk/debug/app-debug.apk
           echo "=== Write synthetic preferences ==="
           dev shell am force-stop "$pkg"
@@ -118,23 +132,23 @@ jobs:
           orig="$(first_install)"
           test -n "$orig"
           capture before
-          echo "=== Launch alpha12 ==="
+          echo "=== Launch alpha13 ==="
           open_home old
-          dev shell dumpsys package "$pkg" | grep -F 'versionCode=43'
-          dev shell am force-stop "$pkg"
-          echo "=== Install alpha13 as an update ==="
-          timeout --kill-after=5s 120 "$adb" -s emulator-5554 install -r --no-streaming new/app/build/outputs/apk/debug/app-debug.apk
           dev shell dumpsys package "$pkg" | grep -F 'versionCode=44'
+          dev shell am force-stop "$pkg"
+          echo "=== Install alpha14 as an update ==="
+          timeout --kill-after=5s 120 "$adb" -s emulator-5554 install -r --no-streaming new/app/build/outputs/apk/debug/app-debug.apk
+          dev shell dumpsys package "$pkg" | grep -F 'versionCode=45'
           test "$orig" = "$(first_install)"
           echo "=== Check persisted lists, favorites and last station ==="
           capture upgraded
           cmp "$RUNNER_TEMP/before.library" "$RUNNER_TEMP/upgraded.library"
           cmp "$RUNNER_TEMP/before.playback" "$RUNNER_TEMP/upgraded.playback"
-          echo "=== Launch alpha13 ==="
+          echo "=== Launch alpha14 ==="
           open_home new
           capture startup
           cmp "$RUNNER_TEMP/before.library" "$RUNNER_TEMP/startup.library"
           cmp "$RUNNER_TEMP/before.playback" "$RUNNER_TEMP/startup.playback"
           dev logcat -d -b crash > "$RUNNER_TEMP/cajuz-crashes"
           ! grep -F "Process: $pkg" "$RUNNER_TEMP/cajuz-crashes"
-          echo 'PASS: TV launcher resumed on builds 43 and 44; debug upgrade retained fixture, favorites and last channel.'
+          echo 'PASS: TV launcher resumed on builds 44 and 45; debug upgrade retained fixture, favorites and last channel.'
