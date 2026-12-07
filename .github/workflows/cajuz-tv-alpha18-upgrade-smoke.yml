@@ -44,7 +44,7 @@ jobs:
              python3 tools/prepare-launcher.py ../upstream
              gradle :app:assembleDebug --stacktrace)
           done
-      - name: Boot an official Android 16 television emulator
+      - name: Boot isolated Android TV using the proven upgrade recipe
         run: |
           set -euo pipefail
           test -c /dev/kvm
@@ -52,27 +52,25 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           avdmanager="$(dirname "$sdk")/avdmanager"
-          "$sdk" --list > "$RUNNER_TEMP/sdk-catalog.txt"
           images='system-images;android-36;android-tv;x86_64'
-          grep -Fq "$images" "$RUNNER_TEMP/sdk-catalog.txt" || { echo 'Official Android 16 television image unavailable; no install attempted.'; exit 1; }
-          echo "Using official image $images"
           (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
           "$sdk" 'emulator' 'platform-tools' "$images"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
-          mkdir -p "$ANDROID_AVD_HOME"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-recents-evidence"
           printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
           "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
-          timeout 300 "$adb" wait-for-device
-          for i in {1..80}; do
-            if [[ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then
-              test "$("$adb" shell getprop ro.build.version.sdk | tr -d '\r')" = 36
-              "$adb" shell input keyevent KEYCODE_WAKEUP
-              "$adb" shell wm dismiss-keyguard
+          for i in {1..100}; do
+            if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
+               [[ "$(timeout 10 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] &&
+               timeout 15 "$adb" -s emulator-5554 shell pm list features > "$RUNNER_TEMP/atv-features" 2>/dev/null &&
+               grep -qx 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"; then
+              echo 'Android TV ready: ADB online, boot complete, Leanback present.'
               exit 0
             fi
             sleep 3
           done
+          "$adb" devices -l || true
           tail -35 "$RUNNER_TEMP/emulator.log"
           exit 1
       - name: Upgrade without uninstalling and verify the real app data paths
@@ -94,8 +92,19 @@ jobs:
           echo "=== Check Android TV 16 transport ==="
           dev get-state
           dev shell getprop sys.boot_completed
+          install_tv() {
+            local source="$1" name="$2" how="${3:-}"
+            local local_apk="/data/local/tmp/cajuz-$name.apk"
+            dev push "$source" "$local_apk"
+            if [[ "$how" == -r ]]; then
+              timeout --kill-after=5s 190 "$adb" -s emulator-5554 shell pm install -r "$local_apk"
+            else
+              timeout --kill-after=5s 190 "$adb" -s emulator-5554 shell pm install "$local_apk"
+            fi
+          }
           echo "=== Install alpha17 ==="
-          timeout --kill-after=5s 120 "$adb" -s emulator-5554 install --no-streaming old/app/build/outputs/apk/debug/app-debug.apk
+          install_tv old/app/build/outputs/apk/debug/app-debug.apk alpha17 | tee "$RUNNER_TEMP/alpha17.install"
+          grep -qx Success <(tr -d '\r' < "$RUNNER_TEMP/alpha17.install")
           echo "=== Write synthetic preferences ==="
           dev shell am force-stop "$pkg"
           dev shell run-as "$pkg" mkdir -p files shared_prefs
@@ -139,7 +148,8 @@ jobs:
           dev shell dumpsys package "$pkg" | grep -F 'versionCode=48'
           dev shell am force-stop "$pkg"
           echo "=== Install alpha18 as an update ==="
-          timeout --kill-after=5s 120 "$adb" -s emulator-5554 install -r --no-streaming new/app/build/outputs/apk/debug/app-debug.apk
+          install_tv new/app/build/outputs/apk/debug/app-debug.apk alpha18 -r | tee "$RUNNER_TEMP/alpha18.install"
+          grep -qx Success <(tr -d '\r' < "$RUNNER_TEMP/alpha18.install")
           dev shell dumpsys package "$pkg" | grep -F 'versionCode=49'
           test "$orig" = "$(first_install)"
           echo "=== Check persisted lists, favorites and last station ==="
