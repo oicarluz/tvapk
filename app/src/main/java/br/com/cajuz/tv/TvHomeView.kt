@@ -164,7 +164,8 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         val saved=activity.getSharedPreferences("cajuz_playback",Context.MODE_PRIVATE).getString("last_identity","")
         val last=saved?.takeIf{it.isNotEmpty()}?.let{channelIndex.byKey(it)}
         val action=ResumePolicy.action(libraryLoaded,all.isNotEmpty(),!saved.isNullOrEmpty(),last!=null,waitForChannelChoice)
-        return HomeStartCard(action,last.takeIf{action==ResumePolicy.Action.RESUME})
+        return HomeStartCard(action,last.takeIf{action==ResumePolicy.Action.RESUME},
+            awaitingChoiceWithLastAvailable=waitForChannelChoice&&last!=null)
     }
     private var controls by mutableIntStateOf(-1)
     private var controlTimeout:Runnable?=null
