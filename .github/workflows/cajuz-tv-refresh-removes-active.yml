@@ -36,7 +36,7 @@ jobs:
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
           ffmpeg -hide_banner -version | sed -n '1p'
-      - name: Assemble alpha17 debug and two external fixture apps
+      - name: Assemble alpha18 debug and two external fixture apps
         run: |
           set -euo pipefail
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -557,14 +557,14 @@ jobs:
           grep -F 'Status: ok' "$evidence/canary-am.txt"
           dev shell am force-stop br.com.cajuz.fixture.a
           timeout 25 "$adb" -s emulator-5554 exec-out screencap -p > "$evidence/00-boot.png" || true
-          echo "=== Install alpha17 debug after independent canary ==="
+          echo "=== Install alpha18 debug after independent canary ==="
           stat -c "candidate APK bytes=%s" new/app/build/outputs/apk/debug/app-debug.apk
           sha256sum new/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging new/app/build/outputs/apk/debug/app-debug.apk > "$evidence/candidate-badging.txt"
           grep -Fx "targetSdkVersion:'34'" "$evidence/candidate-badging.txt"
           grep -Fx "sdkVersion:'26'" "$evidence/candidate-badging.txt"
-          grep -E "^package: name='br\\.com\\.cajuz\\.tv' versionCode='48'" "$evidence/candidate-badging.txt"
-          install_push new/app/build/outputs/apk/debug/app-debug.apk alpha17 "$pkg"
+          grep -E "^package: name='br\\.com\\.cajuz\\.tv' versionCode='49'" "$evidence/candidate-badging.txt"
+          install_push new/app/build/outputs/apk/debug/app-debug.apk alpha18 "$pkg"
           dev shell wm size 1280x720
           dev shell wm density 240
           dev shell wm size > "$evidence/display-size.txt"
