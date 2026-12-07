@@ -2,7 +2,7 @@ name: Cajuz TV cold start with valid last channel
 on:
   push:
     branches: [sage/android-tv-upgrade-smoke]
-    paths: [.github/workflows/cajuz-tv-cold-start-valid-smoke.yml]
+    paths: [.github/workflows/cajuz-tv-cold-start-valid.yml]
 permissions:
   contents: read
 jobs:
