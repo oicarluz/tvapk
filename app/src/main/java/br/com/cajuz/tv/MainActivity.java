@@ -438,6 +438,11 @@ public class MainActivity extends Activity {
   InputStream open(String url)throws IOException{if(!http(url))throw new IOException("URL inválida");URLConnection c=new URL(url).openConnection();c.setConnectTimeout(15000);c.setReadTimeout(25000);c.setRequestProperty("User-Agent","CajuzTV/0.1");return c.getInputStream();}
   static byte[] readBytes(InputStream in,int max)throws IOException{ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(b.size()+n>max)throw new IOException("Arquivo excede o limite");b.write(buf,0,n);}return b.toByteArray();}
   static InputStream gzip(InputStream i)throws IOException{PushbackInputStream p=new PushbackInputStream(i,2);byte[] a=new byte[2];int n=p.read(a);if(n>0)p.unread(a,0,n);return n==2&&(a[0]&255)==31&&(a[1]&255)==139?new GZIPInputStream(p):p;}
+  // Home and Lists use the same :home process. Access only on the main thread.
+  static final Set<Runnable> playlistCommitListeners=new LinkedHashSet<>();
+  private static void publishPlaylistCommit(){
+    for(Runnable listener:new ArrayList<>(playlistCommitListeners))listener.run();
+  }
   void importList(String url,Uri file,Source old){importList(url,file,old,false);}
   void importList(String url,Uri file,Source old,boolean activateOnSuccess){
     if(busy){toast("Uma importação está em andamento");return;}
@@ -466,6 +471,7 @@ public class MainActivity extends Activity {
             else{s.url=beforeUrl;s.epg=beforeEpg;s.channels=beforeChannels;s.enabled=beforeEnabled;}
             if(tab.equals("Listas"))show();return;
           }
+          publishPlaylistCommit();
           tab="Listas";if(old==null&&iptvLists!=null)iptvLists.imported(s.id);
           show();toast(p.channels.size()+" canais importados");
           if(!s.epg.isEmpty())refreshEpg(s,false);
