@@ -312,7 +312,7 @@ jobs:
             key KEYCODE_DPAD_CENTER
             for ((i=0;i<12;i++)); do
               dev shell dumpsys window > "$out/$phase-settings-window.txt"
-              if grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/(br[.]com[.]cajuz[.]tv)?[.]SettingsActivity' "$out/$phase-settings-window.txt"; then break; fi
+              if grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/(br[.]com[.]cajuz[.]tv)?[.]SettingsActivity([[:space:]}]|$)' "$out/$phase-settings-window.txt"; then break; fi
               sleep 1
             done
             grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/(br[.]com[.]cajuz[.]tv)?[.]SettingsActivity' "$out/$phase-settings-window.txt"
@@ -349,8 +349,15 @@ jobs:
           PY_LIST
           }
           return_from_lists() {
-            # Details -> Lists -> Canais e listas -> Settings -> Home.
-            key KEYCODE_BACK KEYCODE_BACK KEYCODE_BACK KEYCODE_BACK
+            # Back events sent in a batch may be consumed before the next
+            # settings panel is composed. Check each panel before continuing.
+            key KEYCODE_BACK
+            wait_screen "$1-lists" 'Fixture Lista A' 'Fixture Lista B'
+            key KEYCODE_BACK
+            wait_screen "$1-iptv" 'Listas, ' 'Visibilidade, '
+            key KEYCODE_BACK
+            wait_screen "$1-root" 'Início, Original' 'Canais e listas'
+            key KEYCODE_BACK
             wait_screen "$1" 'Apps fixados' "$2"
           }
           media_count() {
