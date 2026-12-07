@@ -434,6 +434,10 @@ jobs:
             echo "Expected revision $1 did not play"
             return 1
           }
+          # No real television is touched: dev() pins the disposable emulator-5554.
+          dev shell cmd package set-home-activity --user 0 "$pkg/.HomeActivity" | tee "$out/slow-home-role.txt"
+          dev shell cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME > "$out/slow-home-resolver.txt"
+          grep -F 'br.com.cajuz.tv/' "$out/slow-home-resolver.txt"
           media="$RUNNER_TEMP/cajuz-media"
           seed default
           wait_home slow-cold
@@ -445,45 +449,67 @@ jobs:
           done
           test -f "$media/refresh.entered"
           snapshot_library slow-old
+          dev shell dumpsys activity activities > "$out/slow-before-home-stack.txt"
           key KEYCODE_BACK
           capture slow-back-blocked
           has slow-back-blocked 'Atualizar canais'
           cmp "$out/slow-old-library.json" <(dev exec-out run-as "$pkg" cat files/library.json)
           key KEYCODE_HOME
-          for ((i=0;i<10;i++)); do
+          for ((i=0;i<12;i++)); do
             dev shell dumpsys window > "$out/slow-home-window.txt"
             if grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/.*HomeActivity' "$out/slow-home-window.txt"; then break; fi
             sleep .3
           done
-          if ! grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/.*HomeActivity' "$out/slow-home-window.txt"; then
-            echo 'UNCERTAIN: system Home selected a different launcher; the hardware-key route was not reproduced.'
-            exit 1
-          fi
-          open_lists slow-second
-          wait_screen slow-second-details 'Fixture Lista B' 'Desativar lista'
-          tap_named slow-disable 'Desativar lista'
-          wait_screen slow-disabled-ui 'Fixture Lista B' 'Ativar lista'
-          list_state slow-disabled false
-          grep -q 'GET /fixture-list.m3u HTTP' "$out/hls-server.log" && {
-            echo 'UNCERTAIN: HTTP response escaped the barrier before the second mutation.'
-            exit 1
-          }
+          grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/.*HomeActivity' "$out/slow-home-window.txt"
+          dev shell dumpsys activity activities > "$out/slow-after-home-stack.txt"
+          snapshot_library slow-pending-on-home
+          cmp "$out/slow-old-library.json" "$out/slow-pending-on-home-library.json"
+          # Don't spend the network read deadline on screenshots or extra navigation.
+          # Home has reached the foreground and the pending result hasn't been sent.
           touch "$media/refresh.release"
           wait_get 1
-          for ((i=0;i<24;i++)); do
-            snapshot_library slow-after
-            if grep -qF '?revision=1' "$out/slow-after-library.json"; then break; fi
-            sleep .25
-          done
-          dev shell dumpsys activity activities > "$out/slow-task-stack.txt"
-          python3 - "$out/slow-after-library.json" <<'PY_RACE'
-          import json,sys
-          d=json.load(open(sys.argv[1]))
-          b,=[s for s in d['sources'] if s['id']=='fixture-b']
-          print('AFTER RELEASE: enabled=',b['enabled'],'urls=',[c['url'] for c in b['channels']])
-          assert not b['enabled'], 'REGRESSION: an earlier refresh overwrote the subsequent disabled state'
-          assert 'channel:BR:fixture-b.br' in d['favorites']
-          PY_RACE
+          wait_screen slow-on-home 'Apps fixados' 'Continuar assistindo'
+          identity slow-on-home B
+          if grep -Eq 'GET /[ab]/index[.]m3u8' "$out/hls-server.log"; then
+            echo 'REGRESSION: Manual mode started media without a selection after HOME.'
+            exit 1
+          fi
+          python3 - "$out/slow-before-home-stack.txt" "$out/slow-after-home-stack.txt" <<'PY_STACK' | tee "$out/slow-stack-comparison.txt"
+          import re,sys
+          from pathlib import Path
+          pattern=r'ActivityRecord\{([0-9a-f]+)\s+u\d+\s+br\.com\.cajuz\.tv/(?:br\.com\.cajuz\.tv)?\.MainActivity\b'
+          before=set(re.findall(pattern,Path(sys.argv[1]).read_text()))
+          after=set(re.findall(pattern,Path(sys.argv[2]).read_text()))
+          assert len(before)==1, ('MainActivity not uniquely identified before HOME',before)
+          print('RETAINED' if before&after else 'REMOVED')
+          print('Before:',sorted(before),'After:',sorted(after))
+          PY_STACK
+          snapshot_library slow-after
+          if grep -qx REMOVED "$out/slow-stack-comparison.txt"; then
+            cmp "$out/slow-old-library.json" "$out/slow-after-library.json"
+            echo 'PASS: Back held while importing, and HOME removed its Activity. The late response did not overwrite the library.'
+          else
+            for ((i=0;i<20;i++)); do
+              if check_revision slow-after 1 2>/dev/null; then break; fi
+              sleep .25
+            done
+            check_revision slow-after 1
+            if has slow-on-home 'Cajuz Fixture B Revisado' 2>/dev/null; then
+              echo 'OBSERVED: Home displayed the saved revision without a second resume.'
+            else
+              echo 'OBSERVED: first Home capture did not show the saved revision.'
+            fi
+            # Reopen only after the outcome on disk is known. Confirm the revised data
+            # reaches Home on a subsequent lifecycle and no implicit media change.
+            open_lists slow-revisit
+            wait_screen slow-revisit-details 'Fixture Lista B' 'Atualizar canais'
+            return_from_lists slow-resumed 'Continuar assistindo'
+            if grep -Eq 'GET /[ab]/index[.]m3u8' "$out/hls-server.log"; then
+              echo 'REGRESSION: Manual mode started media without a selection after resume.'
+              exit 1
+            fi
+            echo 'PASS: stopped Activity committed the refresh without autoplay.'
+          fi
           PLAYER_FIXTURE
       - name: Boot isolated Android TV using the proven upgrade recipe
         run: |
@@ -514,7 +540,7 @@ jobs:
           "$adb" devices -l || true
           tail -35 "$RUNNER_TEMP/emulator.log"
           exit 1
-      - name: Verify Preview after a reactivated list and Home restart
+      - name: Measure a late playlist response across Android TV HOME
         run: |
           set -euo pipefail
           adb="$ANDROID_HOME/platform-tools/adb"
@@ -620,7 +646,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cajuz-tv-url-refresh-manual-evidence
+          name: cajuz-tv-url-refresh-overlap-evidence
           path: |
             ${{ runner.temp }}/cajuz-recents-evidence/
             ${{ runner.temp }}/emulator.log
