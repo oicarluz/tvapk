@@ -213,7 +213,12 @@ jobs:
               assert len(hits) == 1, (text, len(hits))
               return tuple(map(int, re.findall(r'\d+', hits[0].attrib['bounds'])))
           first, second = bounds(sys.argv[2]), bounds(sys.argv[3])
-          assert first[1] == second[1] and first[0] < second[0], (first, second)
+          # Focus scales and moves the text bounds by a few pixels. Prove horizontal
+          # order with disjoint columns and at least half of the smaller height overlapping.
+          overlap = min(first[3], second[3]) - max(first[1], second[1])
+          shorter = min(first[3] - first[1], second[3] - second[1])
+          assert shorter > 0 and overlap * 2 >= shorter and first[2] < second[0], (first, second)
+          print(f"PASS: Recentes visible order {sys.argv[2]} → {sys.argv[3]}")
           PY
           }
           home=br.com.cajuz.tv/.HomeActivity
