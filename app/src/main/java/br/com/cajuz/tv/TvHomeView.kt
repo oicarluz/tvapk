@@ -121,6 +121,16 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         ensureChannel()
         if(searchOpen)refreshSearch(true)
     }
+    // Update saved data without arming startup playback or redirecting remote focus.
+    fun onCommittedLibrary(c:List<MainActivity.Channel>,f:List<MainActivity.Channel>,index:ChannelIndex){
+        if(dead)return
+        libraryLoaded=true;all=c;favorites=f;channelIndex=index;playback.setIndex(index)
+        val current=playback.channel
+        if(current!=null&&index.byKey(ChannelIdentity.key(current))==null)leavePlayer(unavailable=true)
+        else if(current==null&&playback.vodTitle==null)startCard=makeStartCard()
+        syncNavigation();navRevision++
+        if(searchOpen)refreshSearch(true)
+    }
     fun refreshApps(pkg:String?){
         if(dead)return
         if(pkg!=null)imgCache.remove("app:"+pkg) else for(key in imgCache.snapshot().keys)if(key.startsWith("app:"))imgCache.remove(key)
