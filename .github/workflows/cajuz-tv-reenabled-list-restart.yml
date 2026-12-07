@@ -312,15 +312,15 @@ jobs:
             key KEYCODE_DPAD_CENTER
             for ((i=0;i<12;i++)); do
               dev shell dumpsys window > "$out/$phase-settings-window.txt"
-              if grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/[.]SettingsActivity' "$out/$phase-settings-window.txt"; then break; fi
+              if grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/(br[.]com[.]cajuz[.]tv)?[.]SettingsActivity' "$out/$phase-settings-window.txt"; then break; fi
               sleep 1
             done
-            grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/[.]SettingsActivity' "$out/$phase-settings-window.txt"
+            grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/(br[.]com[.]cajuz[.]tv)?[.]SettingsActivity' "$out/$phase-settings-window.txt"
             # topResumedActivity preceded the first frame on the second entry
             # in run 47817913647. Wait for input focus and a UI idle snapshot.
             capture "$phase-settings-root"
             dev shell dumpsys window > "$out/$phase-settings-idle-window.txt"
-            grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/[.]SettingsActivity' "$out/$phase-settings-idle-window.txt"
+            grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/(br[.]com[.]cajuz[.]tv)?[.]SettingsActivity' "$out/$phase-settings-idle-window.txt"
             # A fresh settings activity starts on MAIN. Clamp to its first row
             # before choosing Canais e listas at index 9, then Listas at 0.
             for ((i=0;i<10;i++)); do key KEYCODE_DPAD_UP; done
@@ -328,7 +328,7 @@ jobs:
             key KEYCODE_DPAD_CENTER
             capture "$phase-settings-iptv"
             dev shell dumpsys window > "$out/$phase-settings-iptv-window.txt"
-            grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/[.]SettingsActivity' "$out/$phase-settings-iptv-window.txt"
+            grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/(br[.]com[.]cajuz[.]tv)?[.]SettingsActivity' "$out/$phase-settings-iptv-window.txt"
             key KEYCODE_DPAD_CENTER
             wait_screen "$phase-lists" 'Fixture Lista A' 'Fixture Lista B'
             tap_named "$phase-list-b" 'Fixture Lista B'
