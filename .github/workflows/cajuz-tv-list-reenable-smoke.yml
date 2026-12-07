@@ -316,8 +316,15 @@ jobs:
           PY_LIST
           }
           return_from_lists() {
-            # Details -> Lists -> Canais e listas -> Settings -> Home.
-            key KEYCODE_BACK KEYCODE_BACK KEYCODE_BACK KEYCODE_BACK
+            # Back events sent in a batch may be consumed before the next
+            # settings panel is composed. Check each panel before continuing.
+            key KEYCODE_BACK
+            wait_screen "$1-lists" 'Fixture Lista A' 'Fixture Lista B'
+            key KEYCODE_BACK
+            wait_screen "$1-iptv" 'Listas, ' 'Visibilidade, '
+            key KEYCODE_BACK
+            wait_screen "$1-root" 'Início, Original' 'Canais e listas'
+            key KEYCODE_BACK
             wait_screen "$1" 'Apps fixados' 'O último canal não está mais disponível'
           }
           media_count() {
