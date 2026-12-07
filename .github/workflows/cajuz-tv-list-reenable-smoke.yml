@@ -277,18 +277,25 @@ jobs:
             done
             [[ "$ready" == true ]]
             key KEYCODE_DPAD_CENTER
-            for ((i=0;i<8;i++)); do
-              dev shell dumpsys activity activities > "$out/$phase-settings.txt"
-              if grep -E 'topResumedActivity=.*br.com.cajuz.tv/.SettingsActivity' "$out/$phase-settings.txt"; then break; fi
+            for ((i=0;i<12;i++)); do
+              dev shell dumpsys window > "$out/$phase-settings-window.txt"
+              if grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/[.]SettingsActivity' "$out/$phase-settings-window.txt"; then break; fi
               sleep 1
             done
-            grep -E 'topResumedActivity=.*br.com.cajuz.tv/.SettingsActivity' "$out/$phase-settings.txt"
-            # Settings is a Canvas. Its source has Canais e listas at MAIN index 9,
-            # and Listas at sub-menu index 0; assert the resulting real Views.
-            dev exec-out screencap -p > "$out/$phase-settings-root.png"
+            grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/[.]SettingsActivity' "$out/$phase-settings-window.txt"
+            # topResumedActivity preceded the first frame on the second entry
+            # in run 47817913647. Wait for input focus and a UI idle snapshot.
+            capture "$phase-settings-root"
+            dev shell dumpsys window > "$out/$phase-settings-idle-window.txt"
+            grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/[.]SettingsActivity' "$out/$phase-settings-idle-window.txt"
+            # A fresh settings activity starts on MAIN. Clamp to its first row
+            # before choosing Canais e listas at index 9, then Listas at 0.
+            for ((i=0;i<10;i++)); do key KEYCODE_DPAD_UP; done
             for ((i=0;i<9;i++)); do key KEYCODE_DPAD_DOWN; done
             key KEYCODE_DPAD_CENTER
-            dev exec-out screencap -p > "$out/$phase-settings-iptv.png"
+            capture "$phase-settings-iptv"
+            dev shell dumpsys window > "$out/$phase-settings-iptv-window.txt"
+            grep -E 'mCurrentFocus=.*br[.]com[.]cajuz[.]tv/[.]SettingsActivity' "$out/$phase-settings-iptv-window.txt"
             key KEYCODE_DPAD_CENTER
             wait_screen "$phase-lists" 'Fixture Lista A' 'Fixture Lista B'
             tap_named "$phase-list-b" 'Fixture Lista B'
