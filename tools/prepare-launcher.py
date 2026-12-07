@@ -348,6 +348,16 @@ m.attrib.pop("package",None)
 m.attrib.pop(a("versionCode"),None)
 m.attrib.pop(a("versionName"),None)
 app=m.find("application")
+# Android 14 requires a type even for the optional, user-visible sleep countdown overlay.
+sleep=next(iter(s for s in app.findall("service") if s.get(a("name"))==".SleepOverlay"))
+sleep.set(a("foregroundServiceType"),"specialUse")
+ET.SubElement(sleep,"property",{
+    a("name"):"android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE",
+    a("value"):"Shows the user-enabled TV sleep countdown over the current app until the timer ends"
+})
+permission="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"
+assert not any(p.get(a("name"))==permission for p in m.findall("uses-permission")), "Upstream now declares the overlay permission"
+m.insert(list(m).index(app),ET.Element("uses-permission",{a("name"):permission}))
 app.set(a("label"),"Cajuz TV")
 app.set(a("icon"),"@drawable/logo")
 app.set(a("banner"),"@drawable/cajuz_banner")
