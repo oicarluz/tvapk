@@ -356,8 +356,21 @@ jobs:
           [[ "$(media_count)" == "$before_reenable" ]]
           identity enabled-home B
           echo 'PASS: enabling B again in the same Home process did not request a media playlist.'
-          # Missing state moves focus to hero. One OK opens Library; select B by
-          # identity in the real overlay only after the negative assertions.
+          # Settings returns focus to its Home shortcut. Confirm that anchor,
+          # then go down to the hero before pressing OK.
+          wait_screen enabled-home-header 'Configurações' 'OK · Abrir Biblioteca'
+          key KEYCODE_DPAD_DOWN
+          for ((i=0;i<10;i++)); do
+            if capture enabled-hero && has enabled-hero 'OK · Abrir Biblioteca' &&
+                ! has enabled-hero 'Configurações' 2>/dev/null; then break; fi
+            sleep 1
+          done
+          has enabled-hero 'OK · Abrir Biblioteca'
+          if has enabled-hero 'Configurações' 2>/dev/null; then
+            echo 'Home still focuses Settings rather than the hero.'
+            exit 1
+          fi
+          [[ "$(media_count)" == "$before_reenable" ]]
           key KEYCODE_DPAD_CENTER
           wait_library enabled-library
           rights="$(python3 - "$out/enabled-library.xml" <<'PY_ORDER'
