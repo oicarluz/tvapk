@@ -46,7 +46,7 @@ import java.util.concurrent.Executors
 @Composable internal fun HomeScreen(
     activity:Activity,light:Boolean,playback:HomePlayback,startCard:HomeStartCard,currentRow:String,currentItem:String,
     favorites:List<HomeTile>,apps:List<HomeTile>,header:List<HomeTile>,appRevision:Int,digits:String,numberFeedback:String,controls:Int,
-    channelNumber:(MainActivity.Channel?)->String,logo:@Composable (String,Modifier)->Unit,banner:(String)->Bitmap?,overlay:(@Composable ()->Unit)?=null
+    channelNumber:(MainActivity.Channel?)->String,logo:@Composable (String,Modifier)->Unit,banner:(String)->Bitmap?,overlay:(@Composable ()->Unit)?=null,sleepText:String=""
 ){
     val palette=if(light)GlassPalette.Light else GlassPalette.Dark
     val nativeScene=remember{NativeGlassScene()}
@@ -69,7 +69,7 @@ import java.util.concurrent.Executors
                 val videoY by animateDpAsState(targetY,tween(TvTokens.transitionMs),label="video-y")
                 if(!playback.full&&overlay==null){
                     Column(Modifier.fillMaxSize().padding(horizontal=g.x.dp,vertical=g.y.dp)){
-                        LauncherToolbar(activity,header,currentRow,currentItem)
+                        LauncherToolbar(activity,header,currentRow,currentItem,sleepText=sleepText)
                         Spacer(Modifier.height(HomeLayout.HEADER_GAP.dp))
                         Row(Modifier.fillMaxWidth().height(g.heroH.dp),horizontalArrangement=Arrangement.spacedBy(HomeLayout.PANEL_GAP.dp)){
                             Spacer(Modifier.width(g.heroW.dp).fillMaxHeight())
