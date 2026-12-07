@@ -1,4 +1,4 @@
-name: Cajuz TV alpha17 URL refresh retune and removal
+name: Cajuz TV alpha17 URL refresh foreground resume and channel removal
 on:
   push:
     branches: [sage/android-tv-upgrade-smoke]
@@ -469,21 +469,17 @@ jobs:
             echo "No matching media GET after selection: $1"
             return 1
           }
-          return_from_lists refreshed-home 'Apps fixados'
-          sleep 2
+          # Settings pauses Home and releases its player. The stable channel is
+          # resumed in Preview on return, with the available URL from the refreshed index.
           [[ "$(media_get_count old)" -gt 0 ]]
           [[ "$(media_get_count new)" -eq 0 ]]
           [[ "$(media_get_count a)" -eq 0 ]]
-          identity refreshed-home B
-          # Selecting the same identity while it is already playing is intentionally
-          # a no-op. Go to A first, then choose the new B by its stable channel number.
-          key KEYCODE_1 KEYCODE_DPAD_CENTER
-          wait_media_get a 0
-          key KEYCODE_2 KEYCODE_DPAD_CENTER
+          return_from_lists refreshed-home 'Apps fixados'
           wait_media_get new 0
-          preview_color explicitly-retuned
-          identity explicitly-retuned B
-          echo 'PASS: the replacement URL was first requested only after an explicit return to B.'
+          preview_color refreshed-preview
+          identity refreshed-preview B
+          [[ "$(media_get_count a)" -eq 0 ]]
+          echo 'PASS: Settings did not start media; on returning to Home, Preview loaded the new URL for the same B without switching channels.'
           open_lists remove-b
           wait_screen remove-details 'Fixture Lista B' 'Atualizar canais'
           for ((i=0;i<8;i++)); do key KEYCODE_DPAD_UP; done
