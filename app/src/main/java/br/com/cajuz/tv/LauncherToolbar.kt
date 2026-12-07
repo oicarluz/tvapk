@@ -57,13 +57,20 @@ import java.util.concurrent.Executors
         }
     }
 }
-@Composable internal fun LauncherToolbar(activity:Activity,entries:List<HomeTile>,currentRow:String,currentItem:String,modifier:Modifier=Modifier){
+@Composable internal fun LauncherToolbar(activity:Activity,entries:List<HomeTile>,currentRow:String,currentItem:String,modifier:Modifier=Modifier,sleepText:String=""){
     var clock by remember{mutableStateOf(Ui.time(System.currentTimeMillis()))}
     LaunchedEffect(Unit){while(true){clock=Ui.time(System.currentTimeMillis());delay(15000)}}
     Row(modifier.fillMaxWidth().height(TvTokens.headerHeight),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
         Label(clock,size=28.sp,weight=FontWeight.SemiBold)
-        Spacer(Modifier.weight(1f))
-        if(currentRow=="header")entries.firstOrNull{it.id==currentItem}?.let{Label(it.title,size=20.sp,color=LocalGlass.current.secondary)}
+        if(sleepText.isNotEmpty()){
+            Text(sleepText,Modifier.widthIn(max=164.dp),color=LocalGlass.current.secondary,
+                fontSize=18.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+        }
+        Box(Modifier.weight(1f),contentAlignment=Alignment.CenterEnd){
+            if(currentRow=="header")entries.firstOrNull{it.id==currentItem}?.let{
+                Text(it.title,color=LocalGlass.current.secondary,fontSize=20.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+        }
         for(tile in entries)HeaderIcon(activity,tile,currentRow=="header"&&currentItem==tile.id)
     }
 }
