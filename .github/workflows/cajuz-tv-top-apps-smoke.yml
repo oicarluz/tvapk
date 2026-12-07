@@ -289,9 +289,17 @@ jobs:
           hierarchy home-after-back
           python3 "$(dirname "$0")/assert-recents-back.py" "$out/folder-after-back.xml" "$out/home-after-back.xml"
           # This confirms the restored element opens the drawer, not which opener owns focus.
+          top_label() {
+            python3 - "$out/$1.xml" <<'PY_TOP_LABEL'
+          from xml.etree import ElementTree as ET
+          import sys
+          assert any(n.get("package")=="br.com.cajuz.tv" and n.get("text","").strip().casefold() in {"todos os apps","all apps"}
+                     for n in ET.parse(sys.argv[1]).iter("node")), sys.argv[1]
+          PY_TOP_LABEL
+          }
           # At the Apps shelf, the card has a glyph; no toolbar title should
           # be selected. The OK below independently checks the restored action.
-          if has_text home-after-back 'Todos os apps' 2>/dev/null; then
+          if top_label home-after-back 2>/dev/null; then
             echo 'Apps shelf unexpectedly returned to the top shortcut.'; exit 1
           fi
           opening reopened-by-restored-tile
@@ -302,7 +310,7 @@ jobs:
           top_ready=0
           for attempt in {1..5}; do
             hierarchy top-scan
-            if has_text top-scan 'Todos os apps' 2>/dev/null; then top_ready=1; break; fi
+            if top_label top-scan 2>/dev/null; then top_ready=1; break; fi
             key KEYCODE_DPAD_RIGHT
           done
           if [[ "$top_ready" != 1 ]]; then
@@ -319,7 +327,7 @@ jobs:
           hierarchy top-after-back
           screen top-after-back
           has_text top-after-back 'Apps fixados'
-          has_text top-after-back 'Todos os apps'
+          top_label top-after-back
           if has_text top-after-back 'Recentes' 2>/dev/null; then
             echo 'Unexpected drawer after Back to toolbar'; exit 1
           fi
