@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5e3815934a2ae949ce0a64f8f60578d8aa4193c0
+          ref: 18356befb60565aa62f534419fcdcca26a2005e6
           path: new
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -28,13 +28,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - name: Assemble alpha13 debug and two external fixture apps
+      - name: Assemble alpha14 debug and two external fixture apps
         run: |
           set -euo pipefail
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           "$sdk" 'platforms;android-35' 'build-tools;35.0.0'
-          (cd new && python3 tools/prepare-launcher.py ../upstream && gradle :app:assembleDebug --stacktrace)
+          (cd new && python3 tools/prepare-launcher.py ../upstream && gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace)
           cat > "$RUNNER_TEMP/build-focus-fixtures.sh" <<'FIXTURE_SCRIPT'
           #!/usr/bin/env bash
           # Two disposable TV apps for external-activity navigation tests. No app data or permissions.
@@ -99,6 +99,43 @@ jobs:
           done
           FIXTURE_SCRIPT
           bash "$RUNNER_TEMP/build-focus-fixtures.sh" "$RUNNER_TEMP/cajuz-fixture-apps"
+          cat > "$RUNNER_TEMP/assert-recents-back.py" <<'ASSERT_SCRIPT'
+          """Classify actual visible UIAutomator text without relying on Compose node indexes."""
+          from pathlib import Path
+          import argparse
+          from xml.etree import ElementTree as ET
+          
+          
+          def visible_text(path):
+              root = ET.parse(path)
+              return {
+                  item.get("text") for item in root.iter("node")
+                  if item.get("text") and item.get("visible-to-user", "true") != "false"
+              }
+          
+          
+          def verify(root_drawer, home):
+              root_drawer_names = visible_text(root_drawer)
+              home_names = visible_text(home)
+              assert {"Todos os apps", "Recentes"} <= root_drawer_names, (
+                  "First Back must show the root drawer, not the Recentes list or Home",
+                  sorted(root_drawer_names),
+              )
+              assert "Apps fixados" not in root_drawer_names, "Home exposed before closing drawer"
+              assert "Apps fixados" in home_names and "Recentes" not in home_names, (
+                  "Second Back must show Home with the drawer closed",
+                  sorted(home_names),
+              )
+              print("PASS: Back returns to the drawer root, then closes to Home.")
+          
+          
+          if __name__ == "__main__":
+              parser = argparse.ArgumentParser()
+              parser.add_argument("first_back_xml", type=Path)
+              parser.add_argument("second_back_xml", type=Path)
+              opts = parser.parse_args()
+              verify(opts.first_back_xml, opts.second_back_xml)
+          ASSERT_SCRIPT
           cat > "$RUNNER_TEMP/prove-recents-focus.sh" <<'FOCUS_SCRIPT'
           #!/usr/bin/env bash
           # Run only after boot/install on a fresh dedicated Android TV CI emulator.
@@ -192,9 +229,13 @@ jobs:
           key KEYCODE_BACK
           sleep 1
           hierarchy folder-after-back
+          screen folder-after-back
           key KEYCODE_BACK
           sleep 1
           screen home-after-back
+          hierarchy home-after-back
+          python3 "$(dirname "$0")/assert-recents-back.py" "$out/folder-after-back.xml" "$out/home-after-back.xml"
+          # This confirms the restored element opens the drawer, not which opener owns focus.
           opening reopened-by-restored-tile
           echo 'PASS: Recentes moved A from second to first and OK relaunched A without a directional key.'
           FOCUS_SCRIPT
@@ -270,10 +311,14 @@ jobs:
           grep -F 'Status: ok' "$evidence/canary-am.txt"
           dev shell am force-stop br.com.cajuz.fixture.a
           timeout 25 "$adb" -s emulator-5554 exec-out screencap -p > "$evidence/00-boot.png" || true
-          echo "=== Install alpha13 debug after independent canary ==="
+          echo "=== Install alpha14 debug after independent canary ==="
           stat -c "candidate APK bytes=%s" new/app/build/outputs/apk/debug/app-debug.apk
           sha256sum new/app/build/outputs/apk/debug/app-debug.apk
-          install_push new/app/build/outputs/apk/debug/app-debug.apk alpha13 "$pkg"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging new/app/build/outputs/apk/debug/app-debug.apk > "$evidence/candidate-badging.txt"
+          grep -Fx "targetSdkVersion:'34'" "$evidence/candidate-badging.txt"
+          grep -Fx "sdkVersion:'26'" "$evidence/candidate-badging.txt"
+          grep -E "^package: name='br\\.com\\.cajuz\\.tv' versionCode='45'" "$evidence/candidate-badging.txt"
+          install_push new/app/build/outputs/apk/debug/app-debug.apk alpha14 "$pkg"
           echo "=== Write synthetic preferences ==="
           dev shell am force-stop "$pkg"
           dev shell run-as "$pkg" mkdir -p files shared_prefs
@@ -303,3 +348,4 @@ jobs:
           path: |
             ${{ runner.temp }}/cajuz-recents-evidence/
             ${{ runner.temp }}/emulator.log
+            new/app/build/test-results/testDebugUnitTest/
