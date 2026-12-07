@@ -143,6 +143,20 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         t=replace_method(t,"static void powerOnNow(Context app) {",'''        // No forced HOME launch from a background job.''')
         # Ensure a future upstream change cannot silently reintroduce package-disabling shell calls.
         assert 'adb.shell("pm disable-user' not in t, "Destructive package toggle remains"
+    if p.name=="HomeApps.java":
+        # Expose the already-wired drawer action through the existing Top Buttons editor.
+        # It stays opt-in: preserve TOP_DEFAULT and every saved key/order.
+        for before, after in (
+            ('TOP_BLUETOOTH = "bluetooth";',
+             'TOP_BLUETOOTH = "bluetooth", TOP_ALL_APPS = "all";'),
+            ('TOP_RECENTS, TOP_STORE,\n            TOP_BLUETOOTH));',
+             'TOP_RECENTS, TOP_STORE,\n            TOP_BLUETOOTH, TOP_ALL_APPS));'),
+            ('            case TOP_RECENTS: return action(RECENTS, TOP_RECENTS, Ui.tr("Recent Apps"), "recents");',
+             '            case TOP_RECENTS: return action(RECENTS, TOP_RECENTS, Ui.tr("Recent Apps"), "recents");\n'
+             '            case TOP_ALL_APPS: return shortcut(ALL_APPS, TOP_ALL_APPS, Ui.tr("All Apps"), "apps");'),
+        ):
+            assert t.count(before) == 1, "Upstream HomeApps top buttons anchor changed"
+            t = t.replace(before, after, 1)
     if p.name=="HomeView.java":
         # Expose the existing native shelf brand treatments without copying a second table.
         anchor="    private static final Map<String, int[]> TILE_STYLE = new HashMap<>();"
