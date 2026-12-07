@@ -221,7 +221,7 @@ jobs:
           export ADB_VENDOR_KEYS="$android_user_home/adbkey"
           timeout 20 "$adb" start-server
           echo "ADB server ready before starting the isolated AVD"
-          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -feature -Vulkan > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emu_pid=$!
           trap 'kill "$emu_pid" 2>/dev/null || true' EXIT
           pkg=br.com.cajuz.tv
@@ -245,29 +245,35 @@ jobs:
           test "$stable" -ge 4
           timeout 20 "$adb" -s emulator-5554 shell pm list features > "$RUNNER_TEMP/atv-features"
           grep -x 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"
-          echo "=== Install alpha13 debug ==="
-          apk=new/app/build/outputs/apk/debug/app-debug.apk
-          install_log="$RUNNER_TEMP/install.txt"
-          install_debug() {
-            timeout --kill-after=5s 120 "$adb" -s emulator-5554 install --streaming "$apk" 2>&1 | tee "$install_log"
-          }
-          if ! install_debug; then
-            if ! grep -Ei 'offline|device .*not found|read copy response: EOF|connection reset' "$install_log"; then
-              echo "APK installation failed or timed out before application start"
-              timeout 8 "$adb" devices -l || true
-              timeout 14 "$adb" -s emulator-5554 logcat -d -t 120 -s PackageInstaller PackageInstallerSession PackageManager || true
-              tail -25 "$RUNNER_TEMP/emulator.log" || true
-              exit 1
+          evidence="$RUNNER_TEMP/cajuz-recents-evidence"
+          mkdir -p "$evidence"
+          timeout 25 "$adb" -s emulator-5554 exec-out screencap -p > "$evidence/00-boot.png" || true
+          install_staged() {
+            local input="$1" name="$2" package="$3" target
+            target="/data/local/tmp/cajuz-${name}.apk"
+            echo "=== Stage $name APK ==="
+            dev push "$input" "$target"
+            dev shell ls -l "$target"
+            echo "=== Ask Android Package Manager to install $name ==="
+            local rc=0
+            timeout --kill-after=5s 90 "$adb" -s emulator-5554 shell cmd package install -t "$target" > "$evidence/install-$name.txt" 2>&1 || rc=$?
+            cat "$evidence/install-$name.txt"
+            if [[ "$rc" -ne 0 ]] || ! grep -qx 'Success' <(tr -d '\r' < "$evidence/install-$name.txt"); then
+              echo "Installer did not report success for $name (exit $rc)"
+              timeout 15 "$adb" -s emulator-5554 logcat -d -t 200 -s PackageInstaller PackageInstallerSession PackageManager installd > "$evidence/install-system.txt" || true
+              timeout 12 "$adb" -s emulator-5554 shell dumpsys window > "$evidence/install-window.txt" || true
+              return 1
             fi
-            echo 'Transport dropped during install; waiting once for reconnection'
-            timeout 85 "$adb" -s emulator-5554 wait-for-device
-            for i in {1..6}; do
-              dev shell pm path android >/dev/null
-              sleep 2
-            done
-            install_debug
-          fi
-          dev shell pm path "$pkg" | grep -F 'package:'
+            dev shell pm path "$package" | grep -F 'package:'
+            dev shell rm "$target"
+          }
+          echo "=== Canary: install and launch a tiny independent TV app first ==="
+          install_staged "$RUNNER_TEMP/cajuz-fixture-apps/fixture-a.apk" fixture-a br.com.cajuz.fixture.a
+          dev shell am start -W -n br.com.cajuz.fixture.a/.FixtureActivity | tee "$evidence/canary-am.txt"
+          grep -F 'Status: ok' "$evidence/canary-am.txt"
+          dev shell am force-stop br.com.cajuz.fixture.a
+          echo "=== Install alpha13 debug only after canary launch ==="
+          install_staged new/app/build/outputs/apk/debug/app-debug.apk alpha13 "$pkg"
           echo "=== Write synthetic preferences ==="
           dev shell am force-stop "$pkg"
           dev shell run-as "$pkg" mkdir -p files shared_prefs
@@ -286,9 +292,7 @@ jobs:
           <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
           <map><string name="startup">idle</string></map>
           DATA
-          for id in a b; do
-            timeout --kill-after=5s 120 "$adb" -s emulator-5554 install --streaming "$RUNNER_TEMP/cajuz-fixture-apps/fixture-$id.apk"
-          done
+          install_staged "$RUNNER_TEMP/cajuz-fixture-apps/fixture-b.apk" fixture-b br.com.cajuz.fixture.b
           dev shell am start -W -n "$cmp" | tee "$RUNNER_TEMP/recents-am"
           grep -F 'Status: ok' "$RUNNER_TEMP/recents-am"
           bash "$RUNNER_TEMP/prove-recents-focus.sh" "$RUNNER_TEMP/cajuz-recents-evidence"
