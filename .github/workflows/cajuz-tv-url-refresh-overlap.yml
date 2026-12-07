@@ -1,4 +1,4 @@
-name: Cajuz TV alpha17 Slow list refresh and disable
+name: Cajuz TV foreground playlist-refresh regression
 on:
   push:
     branches: [sage/android-tv-upgrade-smoke]
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8e3c2ed2fc7322626a9122d8d604dc39c9c16fc1
+          ref: 084d7cd6a6176bcf24983d5343185dbef93fb74f
           path: new
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -516,6 +516,8 @@ jobs:
               echo "OBSERVED: Home still showed the old channel on foreground sample $i."
               sleep .5
             done
+            has "slow-after-commit-$i" '002 · Cajuz Fixture B Revisado'
+            echo 'PASS: foreground Home accepted the new committed channel without a second resume.'
             # Resume Home without calling singleTask Settings or disturbing the retained lists activity.
             dev shell am start -W -n br.com.cajuz.fixture.a/.FixtureActivity > "$out/slow-resume-fixture.txt"
             for ((i=0;i<12;i++)); do
