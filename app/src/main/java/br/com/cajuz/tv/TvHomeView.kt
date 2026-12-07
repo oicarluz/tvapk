@@ -102,7 +102,8 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private var shelfGeneration=0
     private var appRevision by mutableIntStateOf(0)
     private var light by mutableStateOf(CajuzTheme.isLight(activity))
-    private var homeActive=false
+    private var homeActive by mutableStateOf(false)
+    private var sleepText by mutableStateOf("")
     private var dead=false
     private var libraryLoaded=false
     private var topSignal by mutableIntStateOf(0)
@@ -136,7 +137,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         }
     }
     fun beginLibraryLoad(){libraryLoaded=false;startCard=HomeStartCard(ResumePolicy.Action.LOADING);if(searchOpen){searchGeneration++;searchBusy=true};playback.libraryLoading()}
-    fun resume(){if(dead)return;homeActive=true;pressedKey=0;searchPressedTarget="";playback.resume();light=CajuzTheme.isLight(activity);maybeReopenRecents();ensureChannel()}
+    fun resume(){if(dead)return;homeActive=true;refreshSleepIndicator();pressedKey=0;searchPressedTarget="";playback.resume();light=CajuzTheme.isLight(activity);maybeReopenRecents();ensureChannel()}
     fun pause(){if(drawerOpen)closeAppsDrawer();hideControls();homeActive=false;pressedKey=0;cancelFocusTune();clearNumber();remoteHandler.removeCallbacksAndMessages(null);numberFeedback="";playback.pause()}
     fun destroy(){dead=true;pause();searchReader.shutdownNow();shelfReader.shutdownNow();drawerReader.shutdownNow();playback.destroy();compose.disposeComposition();imgCache.evictAll()}
     fun returnTop(){resetNavigation()}
@@ -887,7 +888,15 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         (bitmap?:fallback)?.let{Image(it.asImageBitmap(),null,modifier,contentScale=scale)}
     }
     private fun channelNumber(c:MainActivity.Channel?):String{if(c==null)return "";val n=ChannelNumbers.number(activity,c);return if(n>0)n.toString().padStart(3,'0') else ""}
+    private fun refreshSleepIndicator(){
+        val left=HomeSleepStatus.visibleMinutes(Prefs.sleepShown(),
+            {android.provider.Settings.canDrawOverlays(activity)}, {SleepTimer.minutesLeft(activity)})
+        sleepText=if(left>0)Ui.trf("Off in {time}","time",SleepTimer.duration(left)) else ""
+    }
     @Composable private fun RenderHome(){
+        LaunchedEffect(homeActive){
+            while(homeActive){delay(15_000);if(homeActive)refreshSleepIndicator()}
+        }
         LaunchedEffect(Unit){while(true){if(homeActive)light=CajuzTheme.isLight(activity);delay(60000)}}
         val revision=navRevision
         val currentRow=remember(revision){navigation.row}
@@ -905,6 +914,6 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                 else->ChannelSearchScreen(searchLabels(),searchHeader,searchSelected,searchResults,searchBusy,browseMode,filters.favorites){url,mod->RemoteImage(url,mod)}
             }
         }}else null
-        HomeScreen(activity,light,playback,startCard,currentRow,currentItem,tiles("favorites"),tiles("apps"),tiles("header"),appRevision,digits,numberFeedback,controls,::channelNumber,{url,mod->RemoteImage(url,mod)},::appBanner,overlay)
+        HomeScreen(activity,light,playback,startCard,currentRow,currentItem,tiles("favorites"),tiles("apps"),tiles("header"),appRevision,digits,numberFeedback,controls,::channelNumber,{url,mod->RemoteImage(url,mod)},::appBanner,overlay,sleepText)
     }
 }
