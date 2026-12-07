@@ -463,7 +463,7 @@ jobs:
           test "$before_old" -ge 2
           touch "$media/refresh.release"
           wait_get 1
-          wait_screen active-removal 'Apps fixados' 'Abra a Biblioteca e escolha o que assistir'
+          wait_screen active-removal 'Apps fixados' 'O último canal não está mais disponível' 'Escolher canal' 'OK · Abrir Biblioteca'
           snapshot_library active-removal
           python3 - "$out/active-removal-library.json" <<'PY_REMOVAL'
           import json,sys
@@ -477,7 +477,8 @@ jobs:
             sleep 1
             capture "active-removal-stable-$i"
             has "active-removal-stable-$i" 'Apps fixados'
-            has "active-removal-stable-$i" 'Abra a Biblioteca e escolha o que assistir'
+            has "active-removal-stable-$i" 'O último canal não está mais disponível'
+            has "active-removal-stable-$i" 'Escolher canal'
           done
           test "$(playlist_count)" -eq "$before_old"
           ! grep -Eq 'GET /a/index[.]m3u8([^ ]*)? HTTP/' "$out/hls-server.log"
