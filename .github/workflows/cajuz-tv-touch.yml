@@ -90,7 +90,9 @@ jobs:
           PY
           printf '%s\n' '<map><boolean name="seeded" value="true"/><boolean name="ramysSeeded" value="true"/></map>' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_defaults.xml >/dev/null"
           printf '%s\n' '<map><string name="startup">idle</string></map>' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_options.xml >/dev/null"
-          dev shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | tee "$out/start.txt"
+          dev shell cmd package query-activities --brief --user current -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" > "$out/launcher-entry.txt"
+          grep -F "$pkg/.HomeActivity" "$out/launcher-entry.txt"
+          dev shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$pkg/.HomeActivity" | tee "$out/start.txt"
           grep -F 'Status: ok' "$out/start.txt"
           bounds(){
               local query="$1" result="" tries="${2:-8}"
@@ -136,7 +138,11 @@ jobs:
           hold 'Canal Toque 17'
           tap 'Ocultar canal'
           tap Ocultar
-          dev shell run-as "$pkg" cat files/library.json > "$out/library-after.json"
+          for i in {1..10}; do
+            dev shell run-as "$pkg" cat files/library.json > "$out/library-after.json"
+            if python3 -c 'import sys,json; sys.exit("channel:BR:touch17.br" not in json.load(open(sys.argv[1]))["hidden"])' "$out/library-after.json"; then break; fi
+            sleep .4
+          done
           python3 - "$out/library-after.json" <<'PY'
           import json,sys
           j=json.load(open(sys.argv[1]))
