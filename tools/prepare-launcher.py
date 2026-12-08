@@ -75,6 +75,57 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
     @Override protected void onDestroy() {''',1)
         t=t.replace("HomeMode.noteHomeShown(this);\n        if (false) {","if (false) {",1)
     if p.name=="HomeMode.java":
+        anchor = "    private static String currentHome(Adb adb) throws IOException {"
+        assert t.count(anchor) == 1, "Upstream HOME resolution anchor changed"
+        t = t.replace(anchor, r'''
+    // Android may accept a HOME role request yet continue launching a different component.
+    // This check reads resolution only; it never retries the write or disables a launcher.
+    private static String cajuzHomeComponent(String token) {
+        if (token == null || !token.matches("[A-Za-z0-9_]+(?:[.][A-Za-z0-9_]+)+/[.]?[A-Za-z0-9_$]+(?:[.][A-Za-z0-9_$]+)*")) return null;
+        int slash = token.indexOf('/');
+        String pkg = token.substring(0, slash);
+        String cls = token.substring(slash + 1);
+        if (cls.startsWith(".")) cls = pkg + cls;
+        if (cls.endsWith(".ResolverActivity") || cls.endsWith(".ChooserActivity") || cls.endsWith(".FallbackHome")) return null;
+        return pkg + "/" + cls;
+    }
+
+    private static String cajuzHomeResult(String output) {
+        if (output == null) return null;
+        String found = null;
+        for (String row : output.split("\\R")) {
+            String token = row.trim();
+            if (cajuzHomeComponent(token) == null) continue;
+            if (found != null) return null;
+            found = token;
+        }
+        return found;
+    }
+
+    private static boolean cajuzHasHomeCandidate(String output, String expected) {
+        String canonical = cajuzHomeComponent(expected);
+        if (output == null || canonical == null) return false;
+        for (String row : output.split("\\R")) {
+            if (canonical.equals(cajuzHomeComponent(row.trim()))) return true;
+        }
+        return false;
+    }
+
+    private static String cajuzResolvedHome(Adb adb) throws IOException {
+        return cajuzHomeResult(adb.shell("cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME"));
+    }
+
+    private static void cajuzConfirmResolvedHome(Adb adb, String expected, String error) throws IOException {
+        String canonical = cajuzHomeComponent(expected);
+        if (canonical == null) throw new IOException(error);
+        for (int attempt=0; attempt<6; attempt++) {
+            if (canonical.equals(cajuzHomeComponent(cajuzResolvedHome(adb)))) return;
+            if (attempt<5) SystemClock.sleep(300);
+        }
+        throw new IOException(error);
+    }
+
+''' + anchor, 1)
         # Explicit selection is allowed; background debloating and launcher takeover are not.
         t=replace_method(t,"private static void applyFree(Context c) {",'''        if (AMAZON || BRICKS || phone(c)) {
             done(c, "Use a seleção de aplicativo inicial do Android, quando disponível.");
@@ -89,24 +140,25 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
             disabled.retainAll(packages(adb,"-d"));
             disabled.removeAll(stringList(s,"keptOff"));
             if (!disabled.isEmpty()) throw new IOException("Restaure primeiro os aplicativos desativados pela versão anterior.");
-            String prior=currentHome(adb);
+            String prior=cajuzResolvedHome(adb);
             if (prior==null || prior.startsWith(PKG+"/")) prior=originalHome(s);
             if (prior==null || prior.isEmpty() || prior.startsWith(PKG+"/")) prior=stockHome(adb);
             if (prior==null || prior.isEmpty() || prior.startsWith(PKG+"/")) throw new IOException("Launcher original não identificado. Nada foi alterado.");
             String priorPkg=packageOf(prior);
             if (priorPkg==null || packages(adb,"-d").contains(priorPkg)) throw new IOException("Ative o launcher original antes de continuar.");
             String enabledHomes=adb.shell("cmd package query-activities --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME");
-            if (!enabledHomes.contains(prior)) throw new IOException("Launcher de retorno não está disponível. Nada foi alterado.");
+            if (!cajuzHasHomeCandidate(enabledHomes,prior)) throw new IOException("Launcher de retorno não está disponível. Nada foi alterado.");
             JSONObject latest=state(c);
             latest.put("originalHome",prior).put("homeReverted",false);
             save(c,latest);
             check(adb.shell("cmd package set-home-activity "+HOME_ACTIVITY),"Success","Android recusou o Cajuz como aplicativo inicial");
+            cajuzConfirmResolvedHome(adb,HOME_ACTIVITY,"O Android aceitou a solicitação, mas não confirmou o Cajuz TV como destino da Home. O launcher original não foi desativado.");
             latest=state(c);
             latest.put("mode",FREE).put("since",System.currentTimeMillis()).put("homeReverted",false);
             save(c,latest);
             Watchdog.clear(c);
             done(c,null);
-            notice(c,"Cajuz TV selecionado. O launcher original continua ativado.");
+            notice(c,"O Android aponta a Home para o Cajuz TV. Teste o botão Home no controle.");
             homeAfter(adb);
         } catch(Exception e) { done(c,"Não foi possível selecionar o Cajuz TV: "+e.getMessage()); }''')
         # A new installation only changes HOME back. The explicit legacy recovery path retains
@@ -125,13 +177,14 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
                 if (prior.isEmpty() || prior.startsWith(PKG+"/")) prior=stockHome(adb);
                 if (prior==null || prior.isEmpty() || prior.startsWith(PKG+"/")) throw new IOException("Use a seleção de launcher do Android; original não identificado.");
                 String enabledHomes=adb.shell("cmd package query-activities --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME");
-                if (!enabledHomes.contains(prior)) throw new IOException("O launcher original não está ativado. Ative-o nas configurações do Android.");
+                if (!cajuzHasHomeCandidate(enabledHomes,prior)) throw new IOException("O launcher original não está ativado. Ative-o nas configurações do Android.");
                 check(adb.shell("cmd package set-home-activity "+prior),"Success","Android recusou restaurar o launcher original");
+                cajuzConfirmResolvedHome(adb,prior,"O Android aceitou a solicitação, mas a restauração do launcher original não foi confirmada.");
                 s=state(c);
                 s.put("mode",ORIGINAL).put("homeReverted",false);
                 save(c,s);
                 done(c,null);
-                notice(c,"Launcher original restaurado.");
+                notice(c,"O Android aponta a Home para o launcher original. Teste o botão Home no controle.");
                 homeAfter(adb);
                 return;
             }
