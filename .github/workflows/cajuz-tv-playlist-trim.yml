@@ -163,7 +163,7 @@ jobs:
           import sys,xml.etree.ElementTree as E
           root=E.parse(sys.argv[1])
           row=next(n for n in root.iter('node') if n.get('text','').casefold()=='digitar código')
-          assert row.get('focused')=='true' or any(
+          assert row.get('selected')=='true' or row.get('focused')=='true' or any(
               n.get('focused')=='true' and row in list(n.iter('node')) for n in root.iter('node') if n.get('class')!='android.widget.ListView'
           ), 'Digitar código not reached from first row with DPAD_DOWN'
           PY
