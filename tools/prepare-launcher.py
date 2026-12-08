@@ -323,7 +323,7 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         private void drawMain(Canvas c, float seconds) {''')
         native('if (tellWhy()) return;\n            if (screen == HOME_CHOICE)', 'if (tellWhy()) return;\n            if (screen == CAJUZ_IPTV) {activateIptv();return;}\n            if (screen == HOME_CHOICE)')
         native('            } else if (focus == 7) {\n                pickScroll = 0;\n                screen = POWER;\n                focus = 0;\n            } else {','            } else if (focus == 7) {\n                pickScroll = 0;\n                screen = POWER;\n                focus = 0;\n            } else if (focus == 9) {\n                screen = CAJUZ_IPTV;focus = 0;pickScroll = 0;\n            } else {')
-        native('screen == REMOTE_KEYS ? 6 : screen == POWER ? 7 : 0;', 'screen == REMOTE_KEYS ? 6 : screen == POWER ? 7 : screen == CAJUZ_IPTV ? 10 : 0;')
+        native('screen == REMOTE_KEYS ? 6 : screen == POWER ? 7 : 0;', 'screen == REMOTE_KEYS ? 6 : screen == POWER ? 7 : screen == CAJUZ_IPTV ? 9 : 0;')
         native("    private SettingsView view;","    private SettingsView view;\n    private PhoneSetup cajuzPhone;\n    private void openCajuzPhone(){if(cajuzPhone!=null)cajuzPhone.close();cajuzPhone=new PhoneSetup(this);cajuzPhone.show();}")
         native("    @Override protected void onPause() {","    @Override protected void onPause() {\n        if(cajuzPhone!=null){cajuzPhone.close();cajuzPhone=null;}")
         # Open the existing shelf editor directly from the IPTV home.
