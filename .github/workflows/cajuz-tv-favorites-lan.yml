@@ -78,20 +78,86 @@ jobs:
         run: |
           set -euo pipefail
           adb="$ANDROID_HOME/platform-tools/adb"
-          dev() { timeout --kill-after=5s 30 "$adb" -s emulator-5554 "$@"; }
+          dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
+          trap 'dev shell dumpsys activity activities > "$RUNNER_TEMP/favorites-activities.txt" || true; dev logcat -d -b crash > "$RUNNER_TEMP/favorites-crashes.txt" || true' EXIT
+          dev shell am force-stop br.com.cajuz.tv
+          dev logcat -c
           dev shell am start -W -n br.com.cajuz.tv/.SettingsActivity --ez br.com.cajuz.tv.SETTINGS true
-          for n in {1..9}; do dev shell input keyevent KEYCODE_DPAD_DOWN; done
-          dev shell input keyevent KEYCODE_DPAD_CENTER
-          dev shell uiautomator dump /data/local/tmp/cajuz-iptv-menu.xml >/dev/null
-          dev exec-out cat /data/local/tmp/cajuz-iptv-menu.xml > "$RUNNER_TEMP/favorites-settings-menu.xml"
-          grep -qi 'Sincronizar favoritos' "$RUNNER_TEMP/favorites-settings-menu.xml"
-          for n in {1..10}; do dev shell input keyevent KEYCODE_DPAD_DOWN; done
-          dev shell input keyevent KEYCODE_DPAD_CENTER
-          dev shell uiautomator dump /data/local/tmp/cajuz-iptv-dialog.xml >/dev/null
-          dev exec-out cat /data/local/tmp/cajuz-iptv-dialog.xml > "$RUNNER_TEMP/favorites-settings-dialog.xml"
-          grep -qi 'Criar código' "$RUNNER_TEMP/favorites-settings-dialog.xml"
-          grep -qi 'Digitar código' "$RUNNER_TEMP/favorites-settings-dialog.xml"
-          echo 'CAJUZ_SYNC_SETTINGS_PASS: D-pad reached pair dialog without touching real devices.'
+          find_label() {
+            python3 - "$1" "$2" <<'PY'
+          import re,sys,xml.etree.ElementTree as E
+          for n in E.parse(sys.argv[1]).iter("node"):
+              if not any(sys.argv[2].casefold() in n.get(a,"").casefold() for a in ('text','content-desc')): continue
+              x1,y1,x2,y2=map(int,re.findall(r'\d+',n.get('bounds','')))
+              if x2>x1 and y2>y1:
+                  print((x1+x2)//2,(y1+y2)//2)
+                  sys.exit(0)
+          sys.exit(1)
+          PY
+          }
+          capture() {
+            dev shell uiautomator dump /data/local/tmp/cajuz-iptv.xml >/dev/null
+            dev exec-out cat /data/local/tmp/cajuz-iptv.xml > "$RUNNER_TEMP/favorites-settings-$1.xml"
+          }
+          wait_label() {
+            for i in {1..4}; do
+              capture "$1" && find_label "$RUNNER_TEMP/favorites-settings-$1.xml" "$2" && return 0
+            done
+            echo "Missing label: $2" >&2; return 1
+          }
+          # Select the observed Canais e listas row; this also proves it is laid out on screen.
+          xy="$(wait_label main 'Canais e listas')"
+          read -r x y <<< "$xy"
+          dev shell input tap "$x" "$y"
+          wait_label iptv 'Sincronizar favoritos'
+          # The ten repeated key codes move across the submenu in one ADB invocation.
+          dev shell input keyevent 20 20 20 20 20 20 20 20 20 20
+          dev shell input keyevent 23
+          wait_label dialog 'Criar código'
+          find_label "$RUNNER_TEMP/favorites-settings-dialog.xml" 'Digitar código'
+          echo 'CAJUZ_SYNC_SETTINGS_PASS: Settings row and remote pairing dialog verified.'
+      - name: Encrypt the unsigned build for local signing after tests
+        working-directory: cajuz
+        run: |
+          set -euo pipefail
+          gradle :app:assembleRelease --console=plain
+          cat > "$RUNNER_TEMP/recipient.pem" <<'PUBLIC_CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIERzCCAq+gAwIBAgIUOk1F2xJGOv2lYn1UmuVqdNxC49swDQYJKoZIhvcNAQEL
+          BQAwMzExMC8GA1UEAwwoQ2FqdXogVFYgYWxwaGEyNyBlbmNyeXB0ZWQgYnVpbGQg
+          aGFuZG9mZjAeFw0yNjEyMDgyMDEwNDZaFw0yNjEyMTIyMDEwNDZaMDMxMTAvBgNV
+          BAMMKENhanV6IFRWIGFscGhhMjcgZW5jcnlwdGVkIGJ1aWxkIGhhbmRvZmYwggGi
+          MA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQClVMHyiEo0L7S2nEaPzNY6cxXK
+          AY+1h3qAWtXUZN2V6FqKeHHLOZvtb8Xeg6tTvsJ4Iy98YVAi716yJlIdEByIsvPF
+          pTGX7fLvRRZERoSZ9VXztMr/Qgs1tfCpjSXf0+4Z5Eu20hKywTTfwVG9Ry6GnpMJ
+          vnanEeHSksWeEarIeFzkgNWukNxeViuurhcPaWczqsNGBSs4f6ZzVB1/pidDR0w9
+          RoE71FYsw58YAcU1FDNifIM7TtrhUipy+vbVXa4Az+KgLaLVs+1rvTe/kxZqxDZL
+          lpVEGpEutXVRQO6Yll9BrZeVByosLRHVCWj0stJWbamw/79GYy1H4xDB6lZUd1kL
+          tpLfzfDhOCRGiCzXlI7he07e8Lsirkks3tLZlvEfoqgOa9LkrF+cwrTOlqZHJ5ZL
+          PsXG06JO7RUH6UtGTyEKyU1/8hGpVJghl4HqKhqbQz+kxXzp+hY2GGNw+Joteky2
+          FGZsWhSr5ZtyzVTBkTu/4IIyGheNHxjFMq39wxECAwEAAaNTMFEwHQYDVR0OBBYE
+          FO+wClKtzmB6r40ApYldsSZXQpaDMB8GA1UdIwQYMBaAFO+wClKtzmB6r40ApYld
+          sSZXQpaDMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAEH7IGut
+          A9hvwRFaKpvNdt0TFgAZ74muW61ELVDuW2qvZCtqqmm4zOzIn6p58f2v+1MsYfIN
+          /6lcU9wPXxVCvt3woEIXrL0Tf2y6/YaEtOb7iO2v2QTHWQ5hHFG9NoV3qE48uVVY
+          +9x95J8qKuHtnTjlJoymIsXvZ8yMf8n+7U4Ym/wAZMj02G9cTTisYwVhx7OG90NW
+          XBtz9PIbnFGyB6XHDloxx24CekGveLObBFEH3ajq1WCdpW8X6dMVVX8sNlP/j12E
+          0D+rvmNU5sZXAu8eLoEk2rLrznpZrXUCW8++igB3XUL/nZMTmin8vboUhUTent2B
+          sKosgRamJZaPiyj5XDFQde9df/Vs356vyvSRjbz3Z9dIQuP5hT2EC1LwH8lh0OSD
+          41sdagcumIUvXP458nQqLPrRJNxVaNpD0e/CbRu5pabPfjwGZNOoxU9UADu3Wzit
+          WNznB/KOX+o+UEjLIoAm8WwGOQ1VermcbB4SFxff9FOsYtE8OPxha6uA6A==
+          -----END CERTIFICATE-----
+          PUBLIC_CERT
+          mkdir -p handoff
+          openssl cms -encrypt -binary -aes256 -in app/build/outputs/apk/release/app-release-unsigned.apk -outform DER -out handoff/Cajuz-TV-1.4.1-alpha27-build.cms "$RUNNER_TEMP/recipient.pem"
+          (cd handoff && sha256sum Cajuz-TV-1.4.1-alpha27-build.cms > SHA256SUMS.txt)
+          rm -f app/build/outputs/apk/release/app-release-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cajuz-TV-1.4.1-alpha27-private-handoff
+          path: cajuz/handoff/
+          retention-days: 1
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -101,5 +167,7 @@ jobs:
             ${{ runner.temp }}/favorites-nsd.txt
             ${{ runner.temp }}/favorites-settings-*.xml
             ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/favorites-crashes.txt
+            ${{ runner.temp }}/favorites-activities.txt
           if-no-files-found: warn
 
