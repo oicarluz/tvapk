@@ -142,7 +142,7 @@ jobs:
               sys.exit(0)
           im=Image.open(sys.argv[2]).convert('RGB')
           x1,y1,x2,y2=map(int,re.findall(r"\d+",node.attrib["bounds"]))
-          # Pinned cards scale 1.06x when focused: the palette's outline
+          # App and folder cards scale 1.06x when focused: the palette's outline
           # appears just outside the layout's upper bound, never in the page fill.
           # Utilities do not scale: sample their inside left edge, at mid-height.
           light=sum(im.getpixel((1200, 680)))>384
@@ -153,7 +153,7 @@ jobs:
               ys=range((y1+y2)//2-3,(y1+y2)//2+4)
               ok=any(sum(outline(x,y) for y in ys)>=6 for x in range(x1,x1+4))
           else:
-              assert label.startswith('00 Cajuz Fixture '), (label,'no selected semantics')
+              assert label == 'Recentes' or label.startswith('00 Cajuz Fixture '), (label,'no selected semantics')
               xs=range(x1+(x2-x1)//4,x2-(x2-x1)//4)
               ok=any(sum(outline(x,y) for x in xs)/len(xs)>.8 for y in range(y1-3,y1))
           assert ok, (label,'no selected semantics or palette focus outline')
