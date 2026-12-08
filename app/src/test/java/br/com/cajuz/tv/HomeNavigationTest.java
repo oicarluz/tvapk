@@ -104,6 +104,49 @@ public class HomeNavigationTest {
         nav.vertical(-1);
         assertEquals("hero",nav.getRow());
     }
+    private Map<String,List<String>> compactFavorites(int count,int appCount){
+        Map<String,List<String>> fixture=rows(count,appCount);
+        fixture.get("favorites").add("fav-add");
+        return fixture;
+    }
+    @Test public void removalInSameSlotKeepsOneShotReturnToOriginalApp(){
+        HomeNavigation nav=new HomeNavigation();
+        nav.setGeometry(HomeLayout.calculate(1280,720,true));
+        nav.sync(compactFavorites(4,12));
+        nav.restore("apps","app:11");
+        nav.horizontal(1);
+        assertEquals("fav:3",nav.getItem());
+        nav.sync(compactFavorites(3,12));
+        assertEquals("fav-add",nav.getItem());
+        nav.horizontal(-1);
+        assertEquals("app:11",nav.getItem());
+        assertFalse(nav.isRailOpen());
+        nav.horizontal(-1);
+        assertEquals("app:10",nav.getItem());
+    }
+    @Test public void replacementDoesNotOverridePurposefulMovement(){
+        HomeNavigation nav=new HomeNavigation();
+        nav.setGeometry(HomeLayout.calculate(1280,720,true));
+        nav.sync(compactFavorites(4,12));
+        nav.restore("apps","app:11");
+        nav.horizontal(1);
+        nav.sync(compactFavorites(3,12));
+        nav.vertical(-1);
+        assertEquals("fav:0",nav.getItem());
+        nav.horizontal(-1);
+        assertEquals("hero",nav.getRow());
+    }
+    @Test public void replacementCannotReturnToRemovedApp(){
+        HomeNavigation nav=new HomeNavigation();
+        nav.setGeometry(HomeLayout.calculate(1280,720,true));
+        nav.sync(compactFavorites(4,12));
+        nav.restore("apps","app:11");
+        nav.horizontal(1);
+        nav.sync(compactFavorites(3,11));
+        assertEquals("fav-add",nav.getItem());
+        nav.horizontal(-1);
+        assertEquals("hero",nav.getRow());
+    }
     @Test public void railOpensOnlyFromLeftEdgeAndReturnsToSameApp(){
         HomeNavigation nav=create();
         nav.setGeometry(HomeLayout.calculate(1280,720,true));
