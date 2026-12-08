@@ -146,9 +146,20 @@ jobs:
           cmp="$pkg/.HomeActivity"
           dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
           trap 'rc=$?; echo "Smoke failed at line $LINENO (exit $rc)"; timeout 8 "$adb" devices -l || true; tail -25 "$RUNNER_TEMP/emulator.log" || true; exit "$rc"' ERR
-          sdkver="$(dev shell getprop ro.build.version.sdk | tr -d '\r')"
-          [[ "$sdkver" == 36 ]]
-          dev shell wm size | grep -F 'Physical size: 1280x720'
+          # The TV image briefly reconnects ADB while finishing first boot.
+          # Do not mutate package state until the transport has remained live.
+          stable=0
+          for tries in {1..30}; do
+            probe="$(timeout 6 "$adb" -s emulator-5554 shell 'getprop ro.build.version.sdk; getprop sys.boot_completed; wm size' 2>/dev/null | tr -d '\r' || true)"
+            if grep -qx '36' <<< "$probe" && grep -qx '1' <<< "$probe" && grep -Fq 'Physical size: 1280x720' <<< "$probe"; then
+              stable=$((stable+1))
+              if ((stable>=4)); then echo "$probe"; break; fi
+            else
+              stable=0
+            fi
+            sleep 3
+          done
+          if ((stable<4)); then echo 'Android TV transport did not stabilize before fixtures'; exit 1; fi
           for anim in window_animation_scale transition_animation_scale animator_duration_scale; do dev shell settings put global "$anim" 0; done
           install_tv() {
             local source="$1" name="$2" how="${3:-}"
