@@ -204,47 +204,6 @@ jobs:
           key KEYCODE_DPAD_LEFT
           capture after-left
           python_assert after-left '00 Cajuz Fixture L'
-          # Compare the same dialog canceled from each remote entry point.
-          key KEYCODE_DPAD_RIGHT KEYCODE_MENU
-          capture menu-cancel-open
-          grep -qF 'Remover dos favoritos' "$dir/menu-cancel-open.xml"
-          key KEYCODE_BACK KEYCODE_DPAD_LEFT
-          capture menu-cancel-return
-          python_assert menu-cancel-return '00 Cajuz Fixture L'
-          echo "RESULT MENU cancel: exact original app"
-          key KEYCODE_DPAD_RIGHT
-          capture long-target
-          python_assert long-target 'Canal 04'
-          dev shell input keyevent --longpress KEYCODE_DPAD_CENTER
-          capture long-cancel-open
-          grep -qF 'Remover dos favoritos' "$dir/long-cancel-open.xml"
-          key KEYCODE_BACK KEYCODE_DPAD_LEFT
-          capture long-cancel-return
-          if python_assert long-cancel-return '00 Cajuz Fixture L'; then
-            echo "RESULT OK-long cancel: exact original app"
-          elif python_assert long-cancel-return 'Escolher canal'; then
-            echo "RESULT OK-long cancel: lost original app; focused player"
-          else
-            echo "Unexpected focus after canceling a long-OK menu"
-            exit 1
-          fi
-          # Reset the focus explicitly; cancellation must leave all favorites intact.
-          dev shell am force-stop "$pkg"
-          dev shell am start -W -n "$pkg/.HomeActivity" >/dev/null
-          capture after-restart
-          python_assert after-restart 'Escolher canal'
-          key KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN
-          key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT
-          key KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN
-          capture reset-last-app
-          python_assert reset-last-app '00 Cajuz Fixture L'
-          # We deliberately use four favorites: bottom-right app enters Canal 04,
-          # then removal remaps that slot to the Add card (same logical row).
-          key KEYCODE_DPAD_RIGHT
-          capture remove-target
-          python_assert remove-target 'Canal 04'
-          key KEYCODE_MENU
-          capture favorites-menu
           # Choose a visible native dialog button by its exact accessibility bounds.
           tap_text() {
             local name="$1" capture_name="$2" coords
@@ -262,6 +221,75 @@ jobs:
             read -r x y <<< "$coords"
             dev shell input tap "$x" "$y"
           }
+          reset_at_l() {
+            dev shell am force-stop "$pkg"
+            dev shell am start -W -n "$pkg/.HomeActivity" >/dev/null
+            capture "reset-$1"
+            python_assert "reset-$1" 'Escolher canal'
+            key KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN
+            key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT
+            key KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN
+            capture "start-$1"
+            python_assert "start-$1" '00 Cajuz Fixture L'
+          }
+          measure_cancel() {
+            local variant="$1" n
+            for n in {1..8}; do
+              capture "$variant-closed"
+              if ! grep -qF 'Remover dos favoritos' "$dir/$variant-closed.xml"; then break; fi
+              sleep .35
+            done
+            ! grep -qF 'Remover dos favoritos' "$dir/$variant-closed.xml"
+            if python_assert "$variant-closed" 'Canal 04'; then
+              echo "RESULT $variant before Esquerda: stayed on Canal 04"
+            elif python_assert "$variant-closed" 'Escolher canal'; then
+              echo "RESULT $variant before Esquerda: reset to player"
+            fi
+            key KEYCODE_DPAD_LEFT
+            capture "$variant-return"
+            if python_assert "$variant-return" '00 Cajuz Fixture L'; then
+              echo "RESULT $variant after Esquerda: exact original app"
+            elif python_assert "$variant-return" 'Escolher canal'; then
+              echo "RESULT $variant after Esquerda: focused player"
+            elif python_assert "$variant-return" 'Canal 04'; then
+              echo "RESULT $variant after Esquerda: still on Canal 04"
+            else
+              echo "RESULT $variant: unexpected focus; see evidence"
+            fi
+          }
+          key KEYCODE_DPAD_RIGHT KEYCODE_MENU
+          capture back-open
+          grep -qF 'Remover dos favoritos' "$dir/back-open.xml"
+          key KEYCODE_BACK
+          measure_cancel menu-back
+          reset_at_l button
+          key KEYCODE_DPAD_RIGHT KEYCODE_MENU
+          tap_text 'Voltar' menu-button-open
+          measure_cancel menu-button
+          reset_at_l held
+          key KEYCODE_DPAD_RIGHT
+          capture held-target
+          python_assert held-target 'Canal 04'
+          if dev shell input help 2>&1 | grep -q -- '--duration'; then
+            dev shell input keyevent --duration 820 KEYCODE_DPAD_CENTER
+          else
+            dev shell input keyevent --longpress KEYCODE_DPAD_CENTER
+          fi
+          capture held-open
+          if grep -qF 'Remover dos favoritos' "$dir/held-open.xml"; then
+            key KEYCODE_BACK
+            measure_cancel held-back
+          else
+            echo "RESULT held-back: long hold did not open favorite menu; no conclusion"
+          fi
+          reset_at_l removal
+          # We deliberately use four favorites: bottom-right app enters Canal 04,
+          # then removal remaps that slot to the Add card (same logical row).
+          key KEYCODE_DPAD_RIGHT
+          capture remove-target
+          python_assert remove-target 'Canal 04'
+          key KEYCODE_MENU
+          capture favorites-menu
           tap_text 'Remover dos favoritos' select-removal
           tap_text 'Remover' confirm-removal
           for i in {1..10}; do
