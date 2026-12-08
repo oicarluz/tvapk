@@ -1,0 +1,246 @@
+name: Cajuz TV alpha25 guide touch proof
+on:
+  push:
+    branches: [sage/tv-phone-guide-proof]
+    paths: [.github/workflows/cajuz-tv-phone-guide-proof.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: eb943afe0b713b2b947c096ee1e7ff0ee0430a40
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build debug from the alpha25 product code
+        run: |
+          set -euo pipefail
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar" || sdkmanager "platforms;android-35"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" || sdkmanager "build-tools;35.0.0"
+          python3 tools/prepare-launcher.py upstream
+          gradle :app:assembleDebug --stacktrace
+      - name: Boot isolated Android handset using the proven upgrade recipe
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          avdmanager="$(dirname "$sdk")/avdmanager"
+          images='system-images;android-35;google_apis_playstore;x86_64'
+          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
+          "$sdk" 'emulator' 'platform-tools' "$images"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-recents-evidence"
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          timeout 300 "$adb" wait-for-device
+          for i in {1..80}; do
+            if [[ "$(timeout 10 "$adb" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then
+              timeout 15 "$adb" shell pm list features > "$RUNNER_TEMP/atv-features"
+              grep -x 'feature:android.hardware.touchscreen' "$RUNNER_TEMP/atv-features"
+              ! grep -x "feature:android.software.leanback" "$RUNNER_TEMP/atv-features"
+              timeout 15 "$adb" shell input keyevent KEYCODE_WAKEUP
+              timeout 15 "$adb" shell wm dismiss-keyguard
+              exit 0
+            fi
+            sleep 3
+          done
+          tail -35 "$RUNNER_TEMP/emulator.log"
+          exit 1
+      - name: Exercise guide with touchscreen and synthetic video
+        run: |
+          set -euo pipefail
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          /usr/bin/python3 -c 'import PIL' || (sudo apt-get update && sudo apt-get install -y python3-pil)
+          cat > "$RUNNER_TEMP/phone-guide.sh" <<'PHONE_TEST'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          : "${GITHUB_ACTIONS:?Dedicated CI handset only}"
+          out="${1:?evidence directory}"
+          mkdir -p "$out"
+          adb="$ANDROID_HOME/platform-tools/adb"
+          pkg=br.com.cajuz.tv
+          dev() { timeout --kill-after=4 32 "$adb" -s emulator-5554 "$@"; }
+          key() { dev shell input keyevent "KEYCODE_$1"; }
+          put() { dev shell -T "run-as $pkg tee $1 >/dev/null"; }
+          capture() {
+            dev shell uiautomator dump /data/local/tmp/live-player.xml >/dev/null
+            dev exec-out cat /data/local/tmp/live-player.xml > "$out/$1.xml"
+            dev exec-out screencap -p > "$out/$1.png"
+          }
+          expect() {
+            local stage="$1" phrase="$2"
+            for attempts in {1..9}; do
+              capture "$stage"
+              if grep -Fq "$phrase" "$out/$stage.xml"; then return; fi
+              sleep .8
+            done
+            echo "Could not find $phrase at $stage"
+            return 1
+          }
+          frame() {
+            local stage="$1" rgb="$2"
+            for attempts in {1..24}; do
+              dev exec-out screencap -p > "$out/$stage.png"
+              if /usr/bin/python3 - "$out/$stage.png" "$rgb" <<'PY'
+          from PIL import Image
+          import sys
+          im=Image.open(sys.argv[1]).convert('RGB')
+          channel=0 if sys.argv[2]=='red' else 2
+          points=[im.getpixel((im.width*x//20,im.height*y//20)) for x in range(5,16) for y in range(9,12)]
+          assert sum(p[channel]>125 and p[channel]-max(p[i] for i in range(3) if i!=channel)>75 for p in points)>=28
+          PY
+              then return; fi
+              sleep .6
+            done
+            echo "No $rgb video frame at $stage"; return 1
+          }
+          last() {
+            local want="$1"
+            for attempts in {1..18}; do
+              dev exec-out run-as "$pkg" cat shared_prefs/cajuz_playback.xml > "$out/tuned-$want.xml"
+              if grep -Fq "channel:BR:fixture-$want.br" "$out/tuned-$want.xml"; then return; fi
+              sleep .7
+            done
+            return 1
+          }
+          dev shell pm list features > "$out/features.txt"
+          grep -qx 'feature:android.hardware.touchscreen' "$out/features.txt"
+          if grep -qx 'feature:android.software.leanback' "$out/features.txt"; then exit 1; fi
+          [[ "$(dev shell getprop ro.build.version.sdk | tr -d '\r')" == 35 ]]
+          timeout --kill-after=5 120 "$adb" -s emulator-5554 install --no-streaming app/build/outputs/apk/debug/app-debug.apk | tee "$out/install.txt"
+          grep -qx Success "$out/install.txt"
+          dev shell wm size 1080x1920
+          dev shell wm density 420
+          dev shell settings put system accelerometer_rotation 0
+          dev shell settings put system user_rotation 0
+          dev shell run-as "$pkg" mkdir -p files shared_prefs
+          cat <<'JSON' | put files/library.json
+          {"sources":[{"id":"fixture","name":"Lista sintética","url":"","epg":"","enabled":true,"channels":[{"id":"fixture-a.br","name":"Cajuz Fixture A","group":"Fixtures","logo":"","url":"http://10.0.2.2:18947/a/index.m3u8","country":"BR"},{"id":"fixture-b.br","name":"Cajuz Fixture B","group":"Fixtures","logo":"","url":"http://10.0.2.2:18947/b/index.m3u8","country":"BR"}]}],"hidden":[],"favorites":["channel:BR:fixture-a.br"],"hiddenGroups":[],"hiddenCountries":[],"shownChannels":[]}
+          JSON
+          printf '%s\n' '<map><boolean name="seeded" value="true"/><boolean name="ramysSeeded" value="true"/></map>' | put shared_prefs/cajuz_defaults.xml
+          printf '%s\n' '<map><string name="startup">idle</string></map>' | put shared_prefs/cajuz_options.xml
+          printf '%s\n' '<map><string name="last_channel">fixture|fixture-b.br</string><string name="last_identity">channel:BR:fixture-b.br</string></map>' | put shared_prefs/cajuz_playback.xml
+          python3 - <<'PY' | put files/epg-fixture
+          import datetime as d
+          now=d.datetime.now(d.timezone.utc)
+          fmt=lambda t:t.strftime('%Y%m%d%H%M%S +0000')
+          print('<tv>')
+          for ch in 'ab':
+           print(f'<channel id="fixture-{ch}.br"><display-name>Fixture {ch}</display-name></channel>')
+           for i in range(5):
+            start=now+d.timedelta(minutes=i*30-5); end=start+d.timedelta(minutes=30)
+            title=f'Grade sintética {ch.upper()} '+('agora' if i==0 else f'horário {i}')
+            print(f'<programme start="{fmt(start)}" stop="{fmt(end)}" channel="fixture-{ch}.br"><title>{title}</title></programme>')
+          print('</tv>')
+          PY
+          
+          media="$RUNNER_TEMP/remote-media"
+          for ch in a b; do
+            mkdir -p "$media/$ch"
+            color=red; [[ "$ch" != b ]] || color=blue
+            ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i "color=c=$color:s=640x360:r=25" -t 180 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 -sc_threshold 0 -f hls -hls_time 2 -hls_list_size 0 -hls_playlist_type vod -hls_segment_filename "$media/$ch/frame-%03d.ts" "$media/$ch/index.m3u8"
+          done
+          python3 -u -m http.server 18947 --bind 127.0.0.1 --directory "$media" > "$out/media.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..20}; do if curl -fsS http://127.0.0.1:18947/b/index.m3u8 >/dev/null; then break; fi; sleep .25; done
+          : > "$out/media.log"
+          bounds(){
+              local query="$1" result="" tries="${2:-8}"
+              for ((i=0;i<tries;i++)); do
+                  if dev shell uiautomator dump /sdcard/cajuz-touch.xml > /dev/null &&
+                     dev pull /sdcard/cajuz-touch.xml "$out/current.xml" > /dev/null 2>&1; then
+                      result="$(python3 - "$out/current.xml" "$query" <<'PY'
+          import re,sys,xml.etree.ElementTree as ET
+          for n in ET.parse(sys.argv[1]).iter("node"):
+              if sys.argv[2] in (n.get("text"), n.get("content-desc")):
+                  x,y,x2,y2=map(int,re.findall(r"\d+", n.attrib["bounds"]))
+                  if x2>x and y2>y:
+                      print((x+x2)//2,(y+y2)//2)
+                      break
+          PY
+          )"
+                      if [[ -n "$result" ]]; then echo "$result"; return 0; fi
+                  fi
+                  sleep 1
+              done
+              echo "Not visible: $query" >&2; return 1
+          }
+          tap() { local x y coords; coords="$(bounds "$1")"; read -r x y <<< "$coords"; dev shell input tap "$x" "$y"; }
+          dev shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$pkg/.HomeActivity" | tee "$out/launch.txt"
+          expect home 'Canais'
+          tap Canais
+          tap 'Cajuz Fixture B'
+          frame initial-b blue
+          last b
+          open_guide() {
+            tap 'Controles do player'
+            tap 'Opções'
+            tap 'Programação'
+            expect "$1" 'Grade sintética B agora'
+          }
+          open_guide guide-b
+          tap 'Cajuz Fixture A'
+          expect browse-a 'Grade sintética A agora'
+          ! grep -Eq 'GET /a/' "$out/media.log"
+          dev exec-out run-as "$pkg" cat shared_prefs/cajuz_playback.xml > "$out/playing-while-browsing.xml"
+          grep -Fq 'channel:BR:fixture-b.br' "$out/playing-while-browsing.xml"
+          # Back is the only navigation key; opening and channel selection above use real touchscreen taps.
+          key BACK
+          capture after-back-screen
+          ! grep -Fq 'Programação' "$out/after-back-screen.xml"
+          grep -Fq 'Controles do player' "$out/after-back-screen.xml"
+          frame after-back-blue blue
+          # Probe a neutral touch inside the sheet title; distinguish visual closure from a channel change.
+          open_guide neutral-before
+          tap 'Programação'
+          capture neutral-after
+          if grep -Fq 'Grade sintética B agora' "$out/neutral-after.xml"; then
+            echo NEUTRAL_TAP_KEPT_GUIDE | tee "$out/neutral-tap.result"
+            key BACK
+          else
+            echo NEUTRAL_TAP_DISMISSED_GUIDE | tee "$out/neutral-tap.result"
+          fi
+          ! grep -Eq 'GET /a/' "$out/media.log"
+          frame neutral-still-blue blue
+          open_guide confirm-start
+          tap 'Cajuz Fixture A'
+          expect before-second-tap 'Grade sintética A agora'
+          ! grep -Eq 'GET /a/' "$out/media.log"
+          tap 'Cajuz Fixture A'
+          frame confirmed-red red
+          last a
+          capture after-tune
+          ! grep -Fq 'Programação' "$out/after-tune.xml"
+          grep -Eq 'GET /a/' "$out/media.log"
+          dev logcat -d -b crash > "$out/crash.txt"
+          ! grep -Fq 'Process: br.com.cajuz.tv' "$out/crash.txt"
+          echo 'PASS handset touch: options, guide browsing without switching streams, Back to same video, intentional second tap to tune.' | tee "$out/verdict.txt"
+          PHONE_TEST
+          bash "$RUNNER_TEMP/phone-guide.sh" "$RUNNER_TEMP/phone-guide-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cajuz-phone-guide-touch-evidence
+          path: |
+            ${{ runner.temp }}/phone-guide-evidence/
+            ${{ runner.temp }}/emulator.log
+          retention-days: 3
+          if-no-files-found: warn
