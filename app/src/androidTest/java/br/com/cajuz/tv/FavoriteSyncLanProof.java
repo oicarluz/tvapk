@@ -23,7 +23,8 @@ public final class FavoriteSyncLanProof extends Instrumentation {
         Bundle result=new Bundle();
         try{
             runProof();
-            result.putString("stream","\nCAJUZ_NSD_SYNC_PASS: both favorites exchanged; offline removal converged after peer rejoined.\n");
+            runPlaylistProof();
+            result.putString("stream","\nCAJUZ_NSD_SYNC_PASS: both favorites exchanged; offline removal converged after peer rejoined.\nCAJUZ_PLAYLIST_TRIM_PASS: asset, fresh install, source migration and favorite preservation.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable e){
             result.putString("stream","\nCAJUZ_NSD_SYNC_FAIL: "+e.getMessage()+"\n");
@@ -47,6 +48,44 @@ public final class FavoriteSyncLanProof extends Instrumentation {
             }
         }
     }
+    private void runPlaylistProof() throws Exception {
+        android.content.Context ctx=getTargetContext();
+        org.json.JSONObject fresh=BackupStore.getLibrary(ctx);
+        org.json.JSONArray installed=fresh.getJSONArray("sources");
+        require(installed.length()==3,"fresh source count");
+        org.json.JSONObject filtered=installed.getJSONObject(0);
+        require(filtered.getString("name").equals(PlaylistDefaults.LABEL),"bundled source name");
+        require(filtered.getJSONArray("channels").length()==4477,"bundled signal count");
+        org.json.JSONObject retired=PlaylistDefaults.source("iptv-org-global","Global",PlaylistDefaults.LEGACY_URL,true,
+            new org.json.JSONArray().put(new org.json.JSONObject().put("id","").put("name","Fixture").put("group","Old")
+                .put("url","https://example.org/fixture.m3u8")));
+        org.json.JSONObject br1=PlaylistDefaults.source("keep-1","Brasil 1","https://example.org/br1.m3u8",true,new org.json.JSONArray());
+        org.json.JSONObject br2=PlaylistDefaults.source("keep-2","Brasil 2","https://example.net/br2.m3u8",false,new org.json.JSONArray());
+        String selected="iptv-org-global|name:fixture|old";
+        MainActivity.Parsed sample=MainActivity.parse("#EXTM3U\n#EXTINF:-1 group-title=\"Brasil\",Fixture\nhttps://example.org/fixture.m3u8\n","iptv-org-global","");
+        org.json.JSONObject copy=new org.json.JSONObject().put("sources",new org.json.JSONArray().put(retired).put(br1).put(br2))
+          .put("favorites",new org.json.JSONArray().put(selected)).put("hidden",new org.json.JSONArray().put(selected));
+        require(PlaylistDefaults.replace(copy,false,sample),"legacy to curated");
+        org.json.JSONArray converted=copy.getJSONArray("sources");
+        require(converted.length()==3&&converted.getJSONObject(1)==br1&&converted.getJSONObject(2)==br2,"Brazilian choices/order changed");
+        require(Visibility.readSet(copy,"favorites").contains("iptv-org-global|name:fixture|brasil"),"favorite did not transfer");
+        require(Visibility.readSet(copy,"hidden").contains("iptv-org-global|name:fixture|brasil"),"hidden did not transfer");
+        require(!PlaylistDefaults.replace(copy,false,sample),"not idempotent");
+        org.json.JSONObject priorImport=converted.getJSONObject(0);
+        priorImport.put("id","already-imported").put("name","Minha lista");
+        org.json.JSONObject duplicate=new org.json.JSONObject().put("sources",new org.json.JSONArray().put(retired).put(br1).put(br2).put(priorImport));
+        require(PlaylistDefaults.replace(duplicate,false,sample),"no cleanup for preimport");
+        require(duplicate.getJSONArray("sources").length()==3&&duplicate.getJSONArray("sources").getJSONObject(2)==priorImport,
+          "a preimported playlist was duplicated or silently replaced");
+        org.json.JSONObject upgrade=new org.json.JSONObject().put("sources",new org.json.JSONArray().put(retired).put(br1).put(br2))
+          .put("favorites",new org.json.JSONArray().put(selected));
+        BackupStore.writeLibrary(ctx,upgrade);
+        org.json.JSONObject live=BackupStore.getLibrary(ctx);
+        require(live.getJSONArray("sources").getJSONObject(0).getJSONArray("channels").length()==4477,"asset was not installed for upgrade");
+        require(BackupStore.getLibrary(ctx).getJSONArray("sources").length()==3,"migration was not persisted");
+        BackupStore.writeLibrary(ctx,fresh);
+    }
+    private static void require(boolean condition,String why){if(!condition)throw new AssertionError(why);}
     private static void await(java.util.function.BooleanSupplier condition,String failure){
         long end=SystemClock.elapsedRealtime()+42000;
         while(SystemClock.elapsedRealtime()<end){
