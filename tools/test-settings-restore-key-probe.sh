@@ -84,7 +84,24 @@ PY
 dev shell pm list features | grep -qx 'feature:android.software.leanback'
 [[ "$(dev shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
 [[ "$(dev shell getprop ro.build.version.sdk | tr -d '\r')" == 31 ]]
-dev install --no-streaming app/build/outputs/apk/debug/app-debug.apk | tee "$out/install"
+apk=app/build/outputs/apk/debug/app-debug.apk
+test -s "$apk"
+echo "Installing Cajuz fixture ($(wc -c < "$apk") bytes)" | tee "$out/install"
+for attempt in 1 2; do
+  printf 'Install attempt %s\n' "$attempt" | tee -a "$out/install"
+  if timeout --kill-after=5 120 "$adb" -s emulator-5554 install --no-streaming "$apk" 2>&1 | tee -a "$out/install"; then
+    break
+  else
+    rc=$?
+    echo "Install exit: $rc" | tee -a "$out/install"
+    dev shell pm path "$pkg" > "$out/install-package-path" 2>&1 || true
+    if grep -Fq 'package:' "$out/install-package-path"; then break; fi
+    if [[ "$rc" != 124 || "$attempt" == 2 ]]; then exit "$rc"; fi
+    timeout 60 "$adb" -s emulator-5554 wait-for-device
+  fi
+done
+dev shell pm path "$pkg" | tee "$out/install-package-path"
+grep -Fq 'package:' "$out/install-package-path"
 dev shell wm density 240
 key WAKEUP
 # The product uses the TV's own local debugging service; enable the documented transport
