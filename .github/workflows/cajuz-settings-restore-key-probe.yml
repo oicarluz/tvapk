@@ -1,4 +1,4 @@
-name: Cajuz TV Settings keys after a failed Home activation
+name: Cajuz TV Settings key routing after failed Home activation
 on:
   push:
     branches: [sage/tv-home-notice-proof]
@@ -32,12 +32,40 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - name: Assemble app with unmodified production sources
+      - name: Assemble debug fixture with read-only key tracing
         run: |
           set -euo pipefail
           test -f "$ANDROID_HOME/platforms/android-35/android.jar" || sdkmanager "platforms;android-35"
           python3 tools/prepare-launcher.py upstream
           python3 tools/test-home-confirmation.py app/src/main/java/br/com/cajuz/tv/HomeMode.java
+          # DEBUG-only copy under app/build inputs; no production source or APK is published.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/src/main/java/br/com/cajuz/tv/SettingsActivity.java')
+          s = p.read_text()
+          def replace(old, new):
+              global s
+              assert s.count(old) == 1, old
+              s = s.replace(old,new,1)
+          replace('    @Override public boolean dispatchKeyEvent(KeyEvent event) {',
+                  '    @Override public boolean dispatchKeyEvent(KeyEvent event) {\n'
+                  '        int testKey = event.getKeyCode();\n'
+                  '        if (testKey == KeyEvent.KEYCODE_DPAD_CENTER || testKey == KeyEvent.KEYCODE_ENTER)\n'
+                  '            android.util.Log.i("CajuzKeyProof", "dispatch key=" + testKey + " action=" + event.getAction() + " repeat=" + event.getRepeatCount() + " canceled=" + event.isCanceled() + " window=" + hasWindowFocus() + " touch=" + (view != null && view.isInTouchMode()) + " preview=" + (preview != null));')
+          replace('                        if (okDown && !e.isCanceled() && spoken.keyClick()) {',
+                  '                        boolean testClick = okDown && !e.isCanceled() && spoken.keyClick();\n'
+                  '                        android.util.Log.i("CajuzKeyProof", "confirm key=" + e.getKeyCode() + " pair=" + okDown + " click=" + testClick + " screen=" + screen + " focus=" + focus + " busy=" + busy() + " pendingAgeMs=" + (pendingAt == 0 ? -1 : SystemClock.uptimeMillis() - pendingAt));\n'
+                  '                        if (testClick) {')
+          replace('            if (tellWhy()) return;\n            if (screen == CAJUZ_IPTV)',
+                  '            boolean testBlocked = tellWhy();\n'
+                  '            android.util.Log.i("CajuzKeyProof", "activate blocked=" + testBlocked + " screen=" + screen + " focus=" + focus + " busy=" + busy());\n'
+                  '            if (testBlocked) return;\n            if (screen == CAJUZ_IPTV)')
+          replace('                if (busy()) return;\n                SafeLauncher.choose(activity);',
+                  '                if (busy()) return;\n'
+                  '                android.util.Log.i("CajuzKeyProof", "open chooser");\n'
+                  '                SafeLauncher.choose(activity);')
+          p.write_text(s)
+          PY
           gradle :app:assembleDebug --stacktrace
       - name: Boot isolated Android TV using the proven upgrade recipe
         run: |
@@ -73,6 +101,12 @@ jobs:
         env:
           CAJUZ_RESTORE_KEY: ${{ matrix.key }}
         run: bash tools/test-settings-restore-key-probe.sh "$RUNNER_TEMP/cajuz-home-ui-evidence"
+      - name: Save app-side key routing and dialog transitions
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/cajuz-home-ui-evidence"
+          adb="$ANDROID_HOME/platform-tools/adb"
+          timeout 25 "$adb" -s emulator-5554 logcat -d -v threadtime CajuzKeyProof:I '*:S' > "$RUNNER_TEMP/cajuz-home-ui-evidence/key-routing.log" 2>&1 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
