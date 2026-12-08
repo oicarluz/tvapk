@@ -24,6 +24,6 @@ final class HomeLibraryActions {
         }else{
             Set<String> favorites=Visibility.readSet(root,"favorites");favorites.removeAll(aliases);if(add)favorites.add(key);root.put("favorites",new JSONArray(favorites));
         }
-        BackupStore.writeLibrary(c,root);return true;
+        BackupStore.writeLibrary(c,root);return hide||FavoriteSync.get(c).record(key,add);
     }
 }

@@ -1,0 +1,41 @@
+name: Cajuz TV paired LAN favorites tests
+on:
+  push:
+    branches: [sage/tv-favorites-lan]
+    paths: [app/**, tools/**, .github/workflows/cajuz-tv-favorites-lan.yml]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: cajuz
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: eb943afe0b713b2b947c096ee1e7ff0ee0430a40
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build generated launcher and run JVM tests including bidirectional LAN exchange
+        working-directory: cajuz
+        run: |
+          set -euo pipefail
+          python3 tools/prepare-launcher.py ../upstream
+          gradle :app:testDebugUnitTest :app:assembleDebug --console=plain
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cajuz-favorites-lan-jvm-results
+          path: cajuz/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
