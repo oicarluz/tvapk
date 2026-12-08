@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,7 +50,13 @@ internal enum class LivePanel { FAVORITES, GUIDE }
                 .width(sidebarWidth).fillMaxHeight(if (guide && !compact) .65f else .96f)
                 .padding(if (compact) 10.dp else 24.dp).clip(shape)
                 .background(Brush.linearGradient(listOf(Color(0xE8152031), Color(0xDC091321))))
-                .border(1.dp, Color(0x45CCE0F9), shape).padding(if (compact) 14.dp else 22.dp)
+                .border(1.dp, Color(0x45CCE0F9), shape)
+                // Keep this sheet in the hit path so passive interior taps miss the sibling scrim.
+                // Observe only: close, channel rows and scroll children still receive the gesture.
+                .pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) awaitPointerEvent() }
+                }
+                .padding(if (compact) 14.dp else 22.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
