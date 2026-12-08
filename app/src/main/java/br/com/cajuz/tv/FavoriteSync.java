@@ -26,6 +26,7 @@ final class FavoriteSync {
     private FavoriteSyncState state;
     private FavoriteSyncLan lan;
     private String code;
+    private volatile boolean initialized;
     private int session;
     private volatile long lastPeer;
 
@@ -38,26 +39,32 @@ final class FavoriteSync {
         preferences=c.getSharedPreferences("cajuz_favorite_sync",Context.MODE_PRIVATE);
         device=UUID.fromString(preferences.getString("device",UUID.randomUUID().toString()));
         code=preferences.getString("code","");
+        initialized=preferences.getBoolean("initialized",false);
         try{state=FavoriteSyncState.decode(Base64.getDecoder().decode(preferences.getString("records","AAAAAA==")));}
         catch(Exception ignored){state=new FavoriteSyncState();}
     }
     static boolean chosen(Context c, MainActivity.Channel channel, Set<String> local){
         String key=ChannelIdentity.key(channel);
         boolean fallback=local.contains(key)||local.contains(channel.key())||local.contains(channel.stableKey());
-        return get(c).choice(key,fallback);
+        FavoriteSync sync=get(c);
+        return sync.initialized?sync.choice(syncId(channel),fallback):fallback;
     }
-    private synchronized boolean choice(String key,boolean fallback){
-        if(!preferences.getBoolean("initialized",false))return fallback;
-        return state.chosen(FavoriteSyncState.id(key),fallback);
+    static String syncId(MainActivity.Channel channel){
+        String id=FavoriteSyncState.id(ChannelIdentity.key(channel));
+        return id!=null?id:FavoriteSyncState.exactStream(channel.url);
+    }
+    private synchronized boolean choice(String id,boolean fallback){
+        return state.chosen(id,fallback);
     }
     // Call only after a successful local library change; local IDs remain device-only.
-    synchronized boolean record(String key,boolean chosen){
-        if(!preferences.getBoolean("initialized",false))return true;
-        String id=FavoriteSyncState.id(key);
-        if(id==null)return true;
+    synchronized boolean record(Collection<String> ids,boolean chosen){
+        if(!initialized)return true;
+        if(ids.isEmpty())return true;
         try{
             FavoriteSyncState copy=FavoriteSyncState.decode(state.encode());
-            if(!copy.edit(id,chosen,device))return false;
+            boolean edited=false;
+            for(String id:ids)if(id!=null){if(!copy.edit(id,chosen,device))return false;edited=true;}
+            if(!edited)return true;
             commit(copy,code);
             return true;
         }catch(IOException e){return false;}
@@ -66,7 +73,7 @@ final class FavoriteSync {
         String packed=Base64.getEncoder().encodeToString(next.encode());
         if(!preferences.edit().putString("device",device.toString()).putString("records",packed)
                 .putString("code",nextCode).putBoolean("initialized",true).commit())throw new IOException("Não foi possível salvar a sincronização");
-        state=next;code=nextCode;
+        state=next;code=nextCode;initialized=true;
     }
     synchronized void start(){
         if(lan!=null||code.isEmpty()||preferences.getBoolean("paused",false))return;
@@ -110,7 +117,7 @@ final class FavoriteSync {
             if(channels==null)continue;
             for(int j=0;j<channels.length();j++){
                 MainActivity.Channel c=LivePreview.decode(source,channels.getJSONObject(j));
-                if(chosen(context,c,local))initial.add(FavoriteSyncState.id(ChannelIdentity.key(c)));
+                if(chosen(context,c,local))initial.add(syncId(c));
             }
         }
         next.seed(initial,device);

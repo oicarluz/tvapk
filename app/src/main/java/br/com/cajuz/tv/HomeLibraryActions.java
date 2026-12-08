@@ -15,15 +15,15 @@ final class HomeLibraryActions {
         AtomicFile file=new AtomicFile(new File(c.getFilesDir(),"library.json"));
         JSONObject root=new JSONObject(new String(file.readFully(),StandardCharsets.UTF_8));
         JSONArray sources=root.getJSONArray("sources");
-        Set<String> aliases=new HashSet<>();aliases.add(key);
+        Set<String> aliases=new HashSet<>();aliases.add(key);Set<String> syncedIds=new HashSet<>();
         boolean found=false;
-        for(int i=0;i<sources.length();i++){JSONObject s=sources.getJSONObject(i);JSONArray cs=s.getJSONArray("channels");for(int j=0;j<cs.length();j++){MainActivity.Channel ch=LivePreview.decode(s,cs.getJSONObject(j));if(ChannelIdentity.key(ch).equals(key)){found=true;aliases.add(ch.key());aliases.add(ch.stableKey());}}}
+        for(int i=0;i<sources.length();i++){JSONObject s=sources.getJSONObject(i);JSONArray cs=s.getJSONArray("channels");for(int j=0;j<cs.length();j++){MainActivity.Channel ch=LivePreview.decode(s,cs.getJSONObject(j));if(ChannelIdentity.key(ch).equals(key)){found=true;aliases.add(ch.key());aliases.add(ch.stableKey());if(!hide)syncedIds.add(FavoriteSync.syncId(ch));}}}
         if(!found)return false;
         if(hide){
             Set<String> hidden=Visibility.readSet(root,"hidden");hidden.add(key);root.put("hidden",new JSONArray(hidden));Set<String> shown=Visibility.readSet(root,"shownChannels");shown.remove(key);root.put("shownChannels",new JSONArray(shown));
         }else{
             Set<String> favorites=Visibility.readSet(root,"favorites");favorites.removeAll(aliases);if(add)favorites.add(key);root.put("favorites",new JSONArray(favorites));
         }
-        BackupStore.writeLibrary(c,root);return hide||FavoriteSync.get(c).record(key,add);
+        BackupStore.writeLibrary(c,root);return hide||FavoriteSync.get(c).record(syncedIds,add);
     }
 }

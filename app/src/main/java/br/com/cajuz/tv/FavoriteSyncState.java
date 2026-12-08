@@ -33,7 +33,15 @@ final class FavoriteSyncState {
     private long counter;
     static String id(String channel) {
         if(channel==null||!KEY.matcher(channel).matches())return null;
-        try{return Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(channel.getBytes(StandardCharsets.UTF_8)));}
+        return digest(channel);
+    }
+    // For playlists without a cross-provider channel ID, match the exact stream only.
+    static String exactStream(String endpoint){
+        if(endpoint==null||endpoint.length()>4096||!(endpoint.startsWith("https://")||endpoint.startsWith("http://")))return null;
+        return digest("exact-stream:"+endpoint);
+    }
+    private static String digest(String value){
+        try{return Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}
         catch(NoSuchAlgorithmException e){throw new AssertionError(e);}
     }
     static String newCode(){byte[] b=new byte[16];RNG.nextBytes(b);return Base64.getUrlEncoder().withoutPadding().encodeToString(b);}

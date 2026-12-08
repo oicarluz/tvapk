@@ -66,6 +66,12 @@ public class FavoriteSyncTest {
         packet[packet.length-1]^=1;
         try{FavoriteSyncState.open(k,packet,auth);fail();}catch(GeneralSecurityException expected){}
     }
+    @Test public void channelsWithoutIdsMatchOnlyTheSameStream(){
+        String a=FavoriteSyncState.exactStream("https://example.invalid/a?token=abc");
+        assertNotNull(a);assertFalse(a.contains("token"));
+        assertEquals(a,FavoriteSyncState.exactStream("https://example.invalid/a?token=abc"));
+        assertNotEquals(a,FavoriteSyncState.exactStream("https://example.invalid/b?token=abc"));
+    }
     @Test public void simultaneousChangesConvergeAndLocalIdentifiersNeverTravel()throws Exception{
         FavoriteSyncState a=new FavoriteSyncState(), b=new FavoriteSyncState();
         assertNull(FavoriteSyncState.id("01|https://example.invalid/live/secret"));
