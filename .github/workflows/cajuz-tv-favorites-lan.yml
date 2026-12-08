@@ -73,6 +73,37 @@ jobs:
           test -n "$test_runner"
           dev shell am instrument -w -r "$test_runner" | tee "$RUNNER_TEMP/favorites-nsd.txt"
           grep -Fq CAJUZ_NSD_SYNC_PASS "$RUNNER_TEMP/favorites-nsd.txt"
+      - name: Boot a clean Android TV 12 device for the Settings UI
+        run: |
+          set -euo pipefail
+          timeout 20 "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 emu kill
+          sleep 3
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          avdmanager="$(dirname "$sdk")/avdmanager"
+          images='system-images;android-31;android-tv;x86'
+          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
+          "$sdk" 'emulator' 'platform-tools' "$images"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-recents-evidence"
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_ui31 --package "$images" --force
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_ui31 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator-ui31.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for i in {1..100}; do
+            if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
+               [[ "$(timeout 10 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] &&
+               timeout 15 "$adb" -s emulator-5554 shell pm list features > "$RUNNER_TEMP/atv-features" 2>/dev/null &&
+               grep -qx 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"; then
+              echo 'Android TV ready: ADB online, boot complete, Leanback present.'
+              exit 0
+            fi
+            sleep 3
+          done
+          "$adb" devices -l || true
+          tail -35 "$RUNNER_TEMP/emulator-ui31.log"
+          exit 1
       - name: Navigate to favorites pairing with the TV remote
         if: always()
         run: |
@@ -80,7 +111,9 @@ jobs:
           adb="$ANDROID_HOME/platform-tools/adb"
           dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
           trap 'dev shell dumpsys activity activities > "$RUNNER_TEMP/favorites-activities.txt" || true; dev logcat -d -b crash > "$RUNNER_TEMP/favorites-crashes.txt" || true' EXIT
-          dev shell am force-stop br.com.cajuz.tv
+          dev install cajuz/app/build/outputs/apk/debug/app-debug.apk
+          dev shell wm size 1280x720
+          dev shell wm density 160
           dev logcat -c
           dev shell am start -W -n br.com.cajuz.tv/.SettingsActivity --ez br.com.cajuz.tv.SETTINGS true
           find_label() {
@@ -194,6 +227,7 @@ jobs:
             ${{ runner.temp }}/favorites-nsd.txt
             ${{ runner.temp }}/favorites-settings-*.xml
             ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/emulator-ui31.log
             ${{ runner.temp }}/favorites-crashes.txt
             ${{ runner.temp }}/favorites-activities.txt
           if-no-files-found: warn
