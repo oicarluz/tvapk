@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 3491af5354332dae1674e0c6ec096346432d365f
+          ref: 80276eba60a7b045859331c8a7b1ee6a3f3e409a
           path: new
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -28,7 +28,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - name: Assemble alpha28 debug and isolated fixtures
+      - name: Assemble drawer refresh candidate and isolated fixtures
         run: |
           set -euo pipefail
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -319,6 +319,9 @@ jobs:
           else
             echo 'EXTERNAL_REMOVAL_REMAINING_FOCUS=NOT_A' | tee -a "$out/verdict.txt"
           fi
+          await_node external-removal-confirmed "$b" absent
+          await_node external-removal-restored "$a" selected
+          echo 'EXTERNAL_REMOVAL_ASSERTIONS=PASS' | tee -a "$out/verdict.txt"
           key KEYCODE_BACK
           await_node folder-again Recentes selected
           key KEYCODE_BACK
@@ -342,7 +345,13 @@ jobs:
             sleep 1
           done
           test ! -s "$out/fixture-a-packages.txt"
-          await_node empty-recents "Nenhum recente"
+          dev logcat -d -s ActivityTaskManager ActivityManager > "$out/uninstall-lifecycle.txt" || true
+          dev shell dumpsys activity activities > "$out/post-uninstall-activities.txt" || true
+          if ! await_node empty-recents "Nenhum recente"; then
+            dev exec-out screencap -p > "$out/native-uninstall-return.png"
+            echo 'IN_APP_UNINSTALL_PACKAGE=ABSENT; RETURN=NOT_EMPTY_RECENTS' | tee -a "$out/verdict.txt"
+            exit 1
+          fi
           dev exec-out screencap -p > "$out/empty-recents.png"
           python3 - "$out/empty-recents.xml" <<'PY' | tee -a "$out/verdict.txt"
           import sys,xml.etree.ElementTree as E
