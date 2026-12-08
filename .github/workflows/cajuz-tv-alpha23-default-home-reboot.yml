@@ -90,6 +90,7 @@ jobs:
           adb="$ANDROID_HOME/platform-tools/adb"
           pkg=br.com.cajuz.tv
           home="$pkg/.HomeActivity"
+          window_focused_home() { grep -F mCurrentFocus "$1" | grep -Eq "u0 br[.]com[.]cajuz[.]tv/(br[.]com[.]cajuz[.]tv)?[.]HomeActivity[}]"; }
           dev() { timeout --kill-after=3 24 "$adb" -s emulator-5554 "$@"; }
           resolve_home() { dev shell cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME; }
           pref() { dev shell run-as "$pkg" cat "$1"; }
@@ -148,7 +149,7 @@ jobs:
             dev shell dumpsys activity activities > "$out/activity-home-key.txt"
             dev shell dumpsys window > "$out/window-home-key.txt"
             if grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$out/activity-home-key.txt" | grep -Fq "$home" &&
-               grep -F 'mCurrentFocus' "$out/window-home-key.txt" | grep -Fq "$home"; then
+               window_focused_home "$out/window-home-key.txt"; then
               before_home=1; break
             fi
             sleep 1
@@ -179,7 +180,7 @@ jobs:
               dev shell dumpsys activity activities > "$out/activity-$phase.txt"
               dev shell dumpsys window > "$out/window-$phase.txt"
               if grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$out/activity-$phase.txt" | grep -Fq "$home" &&
-                 grep -F 'mCurrentFocus' "$out/window-$phase.txt" | grep -Fq "$home" &&
+                 window_focused_home "$out/window-$phase.txt" &&
                  capture "$phase" &&
                  grep -Fq 'Apps fixados' "$out/$phase.xml" && grep -Fq 'Cajuz Fixture B' "$out/$phase.xml"; then
                 return 0
