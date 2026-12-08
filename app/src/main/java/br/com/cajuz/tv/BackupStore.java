@@ -26,7 +26,14 @@ final class BackupStore {
     }
     static final class Data {JSONObject library,preferences,nativeSettings;int countSources,countChannels;boolean nativeOnly;}
     static AtomicFile library(Context c){return new AtomicFile(new File(c.getFilesDir(),"library.json"));}
-    static JSONObject getLibrary(Context c)throws Exception{
+    static synchronized JSONObject getLibrary(Context c)throws Exception{
+        boolean fresh=!library(c).getBaseFile().exists()
+                &&!c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE).getBoolean("seeded",false);
+        JSONObject raw=readLibrary(c);
+        if(PlaylistDefaults.migrate(c,raw,fresh))writeLibrary(c,raw);
+        return raw;
+    }
+    private static JSONObject readLibrary(Context c)throws Exception{
         AtomicFile f=library(c);if(!f.getBaseFile().exists())return new JSONObject().put("sources",new JSONArray()).put("hidden",new JSONArray()).put("favorites",new JSONArray()).put("hiddenGroups",new JSONArray()).put("hiddenCountries",new JSONArray()).put("shownChannels",new JSONArray());
         try(InputStream in=f.openRead()){return new JSONObject(new String(MainActivity.readBytes(in,LIMIT),StandardCharsets.UTF_8));}
     }
@@ -102,7 +109,7 @@ final class BackupStore {
         JSONObject oldNative=data.nativeSettings==null?null:Backup.snapshot(c);
         if(data.nativeOnly){try{applyNative(c,data.nativeSettings);}catch(Exception e){try{applyNative(c,oldNative);}catch(Exception rollback){e.addSuppressed(rollback);}throw e;}return;}
         JSONObject previous=getLibrary(c), oldPrefs=preferences(c);SharedPreferences defaults=c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE);boolean seeded=defaults.getBoolean("seeded",false),ramysSeeded=defaults.getBoolean("ramysSeeded",false);
-        try{writeLibrary(c,data.library);writePrefs(c,data.preferences);applyNative(c,data.nativeSettings);if(!c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE).edit().putBoolean("seeded",true).putBoolean("ramysSeeded",true).commit())throw new IOException("Falha ao salvar estado");}
+        try{PlaylistDefaults.migrate(c,data.library,false);writeLibrary(c,data.library);writePrefs(c,data.preferences);applyNative(c,data.nativeSettings);if(!c.getSharedPreferences("cajuz_defaults",Context.MODE_PRIVATE).edit().putBoolean("seeded",true).putBoolean("ramysSeeded",true).commit())throw new IOException("Falha ao salvar estado");}
         catch(Exception e){try{writeLibrary(c,previous);writePrefs(c,oldPrefs);applyNative(c,oldNative);defaults.edit().putBoolean("seeded",seeded).putBoolean("ramysSeeded",ramysSeeded).commit();}catch(Exception rollback){e.addSuppressed(rollback);}throw e;}
         EpgStore.invalidate();
         // Old guide caches may belong to different sources with reused IDs.
