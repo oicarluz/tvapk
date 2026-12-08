@@ -110,10 +110,14 @@ jobs:
           set -euo pipefail
           adb="$ANDROID_HOME/platform-tools/adb"
           dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
-          trap 'dev shell dumpsys activity activities > "$RUNNER_TEMP/favorites-activities.txt" || true; dev logcat -d -b crash > "$RUNNER_TEMP/favorites-crashes.txt" || true' EXIT
+          trap 'dev shell dumpsys activity activities > "$RUNNER_TEMP/favorites-activities.txt" || true; dev logcat -d -b crash > "$RUNNER_TEMP/favorites-crashes.txt" || true; dev exec-out screencap -p > "$RUNNER_TEMP/favorites-settings-screen.png" || true; dev shell dumpsys window windows > "$RUNNER_TEMP/favorites-windows.txt" || true' EXIT
           dev install cajuz/app/build/outputs/apk/debug/app-debug.apk
-          dev shell wm size 1280x720
-          dev shell wm density 160
+          # Use the TV image’s original display profile: forcing mdpi crashes its SystemUI volume resources.
+          dev shell wm size
+          dev shell wm density
+          for animation in window_animation_scale transition_animation_scale animator_duration_scale; do
+            dev shell settings put global "$animation" 0
+          done
           dev logcat -c
           dev shell am start -W -n br.com.cajuz.tv/.SettingsActivity --ez br.com.cajuz.tv.SETTINGS true
           find_label() {
@@ -230,5 +234,8 @@ jobs:
             ${{ runner.temp }}/emulator-ui31.log
             ${{ runner.temp }}/favorites-crashes.txt
             ${{ runner.temp }}/favorites-activities.txt
+            ${{ runner.temp }}/favorites-settings-screen.png
+            ${{ runner.temp }}/favorites-windows.txt
           if-no-files-found: warn
+
 
