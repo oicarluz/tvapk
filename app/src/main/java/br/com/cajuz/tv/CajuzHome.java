@@ -272,6 +272,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
     void showInputs(){java.util.List<HomeApps.Item> list=HomeApps.orderedInputs(activity);String[] names=new String[list.size()];for(int i=0;i<names.length;i++)names[i]=list.get(i).label;CajuzDesign.dialog(activity).setTitle("Entradas").setItems(names,(d,i)->HomeApps.open(activity,list.get(i),null)).setNegativeButton("Fechar",null).show();}
     void showRecents(){toast("Aplicativos recentes ainda não integrados");}
     void reset(boolean animated){select("Início");tvHome.resetForHome();}
+    boolean phoneBack(){return section.equals("Início")&&tvHome.phoneBack();}
     boolean homeRemote(KeyEvent e){return section.equals("Início")&&tvHome.onRemote(e);}
     boolean onKey(KeyEvent e){if(homeRemote(e))return true;if(e.getKeyCode()==KeyEvent.KEYCODE_BACK&&!section.equals("Início")){if(e.getAction()==KeyEvent.ACTION_UP){select("Início");}return true;}return false;}
     void resume(){active=true;MainActivity.playlistCommitListeners.add(playlistCommitted);startPackageObserver();tvHome.refreshApps(null);rebuildMenu();applyMenuMode();loadChannels();if(section.equals("Início"))tvHome.resume();firstResume=false;}

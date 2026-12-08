@@ -45,7 +45,8 @@ import java.util.concurrent.Executors
 
 /** One mounted PlayerView; Home/fullscreen only change its bounds, never its player or MediaItem. */
 @Composable internal fun HeroPlayer(activity:Activity,playback:HomePlayback,startCard:HomeStartCard,focused:Boolean,digits:String,numberFeedback:String,controls:Int,
-    channelNumber:(MainActivity.Channel?)->String,logo:@Composable (String,Modifier)->Unit,modifier:Modifier=Modifier){
+    channelNumber:(MainActivity.Channel?)->String,logo:@Composable (String,Modifier)->Unit,modifier:Modifier=Modifier,
+    touchAction:(()->Unit)?=null,touchControl:((Int)->Unit)?=null){
     val p=LocalGlass.current
             val shape=RoundedCornerShape(if(playback.full)0.dp else TvTokens.playerRadius)
             val radiusPx=with(LocalDensity.current){TvTokens.playerRadius.toPx()}
@@ -73,15 +74,27 @@ import java.util.concurrent.Executors
                             size=16.sp,color=Color.White,lines=1)
                     }
                 }
+                if(touchAction!=null)Box(Modifier.matchParentSize().homeTile(
+                    if(playback.full)"Controles do player" else playback.channel?.name?:startCard.title,
+                    false,activate=touchAction).clickable(onClick=touchAction))
                 if(playback.full&&controls>=0){
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=32.dp,vertical=24.dp)
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .padding(horizontal=if(touchControl==null)32.dp else 8.dp,vertical=if(touchControl==null)24.dp else 8.dp)
                         .background(Color(0xE8141416),RoundedCornerShape(16.dp)).border(1.dp,Color(0x55FFFFFF),RoundedCornerShape(16.dp)).padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                         Label(listOf(channelNumber(playback.channel),playback.vodTitle?:playback.channel?.name.orEmpty()).filter{it.isNotBlank()}.joinToString(" · "),size=26.sp,color=Color.White,weight=FontWeight.SemiBold)
                         playback.program?.let{pr->
                             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Label(pr.title,Modifier.weight(1f),color=Color.White);Label(tvTime(pr.start)+" – "+tvTime(pr.end),color=Color.White)}
                             Meter(playback.progress,Modifier.fillMaxWidth())
                         }
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        if(touchControl!=null){
+                            PlayerControlPolicy.LABELS.toList().chunked(3).forEachIndexed{r,labels->
+                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                    labels.forEachIndexed{c,label->
+                                        PhoneButton(label,{touchControl(r*3+c)},Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             PlayerControlPolicy.LABELS.forEachIndexed{i,label->
                                 val selected=i==controls
                                 Box(Modifier.weight(1f).height(46.dp).background(if(selected)Color.White else Color(0xFF303032),RoundedCornerShape(10.dp)),contentAlignment=Alignment.Center){

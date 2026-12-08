@@ -186,6 +186,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private var pressedAt=0L
     private var pressedRow=""
     private var pressedItem=""
+    private val phoneLayout=PhoneMode.isTouchDevice(activity)
     private fun tiles(row:String):List<HomeTile> = when(row){
         "header"->listOf(HomeTile("search","Buscar canais",::openSearch),
             HomeTile("library","Biblioteca de canais",{openLibrary(false)},symbol="live_tv"),HomeTile("network","Rede",{SafeLauncher.network(activity)},symbol="wifi"))+
@@ -550,20 +551,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                 val pressed=drawerPressedIndex;drawerPressedIndex=-1
                 if(pressed<0||pressed!=drawerSelected)return true
                 val item=drawerItems.getOrNull(pressed)?:return true
-                if(e.eventTime-drawerPressedAt>=RemoteNavigationPolicy.LONG_OK_MS){
-                    if(item.key==RecentsList.KEY)enterDrawerFolder(item)
-                    else if(item.kind==HomeApps.FOLDER)owner.toast("Pastas são gerenciadas nas configurações")
-                    else toggleDrawerPin(item)
-                }else if(item.kind==HomeApps.FOLDER)enterDrawerFolder(item)
-                else if(HomeApps.open(activity,item,null)){
-                    if(drawerFolder?.key==RecentsList.KEY){
-                        recentsReturnPkg=item.pkg
-                        recentsReturnOriginRow=drawerOriginRow
-                        recentsReturnOriginItem=drawerOriginItem
-                    }
-                    closeAppsDrawer()
-                }
-                else owner.toast("Não foi possível abrir")
+                activateDrawerItem(item,e.eventTime-drawerPressedAt>=RemoteNavigationPolicy.LONG_OK_MS)
             }
             return true
         }
@@ -679,9 +667,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                 filterPicker=picker.copy(selected=(picker.selected+step).coerceIn(0,picker.values.lastIndex))
             }
             if(confirm&&up){
-                val value=picker.values[picker.selected]
-                when(picker.field){2->filters.country=value;3->filters.category=value;4->filters.source=value}
-                filterPicker=null;refreshSearch(false)
+                applyChannelFilter(picker,picker.selected)
             }
             return true
         }
@@ -728,12 +714,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                 val valid=target.isNotEmpty()&&target==searchPressedTarget;searchPressedTarget=""
                 if(valid){
                     if(searchSelected<0){
-                        when(searchHeader){
-                            0->editSearch()
-                            1->{filters.favorites=!filters.favorites;refreshSearch(false)}
-                            2,3,4->pickSearchFilter(searchHeader)
-                            5->{filters.clear();refreshSearch(false)}
-                        }
+                        activateSearchHeader(searchHeader)
                     }else if(!searchBusy){
                         searchResults.getOrNull(searchSelected)?.channel?.let{c->
                             if(e.eventTime-searchPressedAt>=RemoteNavigationPolicy.LONG_OK_MS)searchOptions(c)else openFavorite(c)
@@ -905,6 +886,80 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         if(longClick)tile.longClick?.invoke() else tile.click.invoke()
     }
 
+    private fun applyChannelFilter(picker:ChannelFilterPicker,index:Int){
+        val value=picker.values.getOrNull(index)?:return
+        when(picker.field){2->filters.country=value;3->filters.category=value;4->filters.source=value}
+        filterPicker=null;refreshSearch(false)
+    }
+    private fun activateSearchHeader(index:Int){
+        when(index){
+            0->editSearch()
+            1->{filters.favorites=!filters.favorites;refreshSearch(false)}
+            2,3,4->pickSearchFilter(index)
+            5->{filters.clear();refreshSearch(false)}
+        }
+    }
+    private fun activateDrawerItem(item:HomeApps.Item,longClick:Boolean){
+        if(longClick){
+            if(item.key==RecentsList.KEY)enterDrawerFolder(item)
+            else if(item.kind==HomeApps.FOLDER)owner.toast("Pastas são gerenciadas nas configurações")
+            else toggleDrawerPin(item)
+        }else if(item.kind==HomeApps.FOLDER)enterDrawerFolder(item)
+        else if(HomeApps.open(activity,item,null)){
+            if(drawerFolder?.key==RecentsList.KEY){
+                recentsReturnPkg=item.pkg
+                recentsReturnOriginRow=drawerOriginRow
+                recentsReturnOriginItem=drawerOriginItem
+            }
+            closeAppsDrawer()
+        }else owner.toast("Não foi possível abrir")
+    }
+    fun phoneBack():Boolean{
+        if(!phoneLayout||dead||!homeActive)return false
+        if(playback.full){leavePlayer();return true}
+        if(drawerOpen){drawerBack();return true}
+        if(filterPicker!=null){filterPicker=null;return true}
+        if(guideChannel!=null){closeChannelGuide();return true}
+        if(searchOpen){closeSearch();return true}
+        return false
+    }
+    @Composable private fun RenderPhone(){
+        val logo:@Composable(String,Modifier)->Unit={url,mod->RemoteImage(url,mod)}
+        val overlay:(@Composable ()->Unit)?=when{
+            drawerOpen->{{
+                PhoneApps(drawerFolder?.label?:"Todos os apps",drawerItems,drawerLoading,::drawerBack,{ key,long->
+                    val index=drawerItems.indexOfFirst{(it.key?:it.pkg?:it.label)==key}
+                    if(index>=0){
+                        drawerSelected=index
+                        activateDrawerItem(drawerItems[index],long)
+                    }
+                },::appBanner)
+            }}
+            searchOpen->{{
+                val picker=filterPicker;val guide=guideChannel
+                when{
+                    picker!=null->PhoneFilter(picker,{filterPicker=null}){applyChannelFilter(picker,it)}
+                    guide!=null->PhoneGuide(guide.name,guideBusy,guideLines,::closeChannelGuide)
+                    else->PhoneChannelList(if(browseMode)"Canais" else "Busca",searchLabels(),searchBusy,
+                        searchResults,::closeSearch,::activateSearchHeader,{ key,long->
+                            val index=searchResults.indexOfFirst{it.key==key}
+                            if(!searchBusy&&index>=0){
+                                searchSelected=index
+                                searchResults[index].channel.let{if(long)searchOptions(it)else openFavorite(it)}
+                            }
+                        },logo)
+                }
+            }}
+            else->null
+        }
+        PhoneHome(activity,playback,startCard,remember(favorites){tiles("favorites")},remember(shelf){tiles("apps")},
+            controls,::channelNumber,logo,::appBanner,::openSearch,{openLibrary(false)},{openAppsDrawer()},owner::tvSettings,
+            onPlayer={activateHomeTile("hero","player",false)},
+            onControls={if(controls>=0)hideControls() else if(playback.state==PlaybackPolicy.State.FAILED||
+                playback.state==PlaybackPolicy.State.OFFLINE)showPlaybackOptions()else showControls()},
+            onControl={hideControls();activateControl(it)},overlay=overlay)
+    }
+
     @Composable private fun RenderHome(){
         LaunchedEffect(homeActive){
             while(homeActive){delay(15_000);if(homeActive)refreshSleepIndicator()}
@@ -914,6 +969,12 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         val currentRow=remember(revision){navigation.row}
         val currentItem=remember(revision){navigation.item}
         val favoriteTopRow=remember(revision){navigation.favoritesTopRow}
+        if(phoneLayout){
+            CompositionLocalProvider(LocalGlass provides (if(light)GlassPalette.Light else GlassPalette.Dark)){
+                RenderPhone()
+            }
+            return
+        }
         val overlay:(@Composable ()->Unit)?=if(drawerOpen){{
             val inRecents=drawerFolder?.key==RecentsList.KEY
             AppsDrawer(drawerItems,drawerFolder?.label,drawerSelected,drawerTopRow,drawerPinned,drawerLoading,::appBanner,

@@ -32,6 +32,9 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
         assert t.count(anchor) == 1, "Upstream HomeActivity content-view anchor changed"
         assert "onCreate(Bundle savedInstanceState)" in t, "Upstream HomeActivity create signature changed"
         t=t.replace(anchor,anchor+"\n        handleCajuzTransientRequest(getIntent(), savedInstanceState != null);",1)
+        created = "        super.onCreate(savedInstanceState);"
+        assert t.count(created) == 1, "Upstream HomeActivity super.onCreate anchor changed"
+        t=t.replace(created,created+"\n        if (PhoneMode.isTouchDevice(this)) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER);",1)
         # Route D-pad to the Home controller before upstream remote remapping / Android focus.
         anchor = "public boolean dispatchKeyEvent(KeyEvent event) {"
         assert anchor in t, "Upstream dispatchKeyEvent anchor changed"
@@ -63,7 +66,9 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
 
 '''+marker,1)
         t=t.replace("    @Override protected void onDestroy() {",'''    @Override public void onBackPressed() {
-        if (home != null) home.reset(true);
+        if (PhoneMode.isTouchDevice(this)) {
+            if (home == null || !home.phoneBack()) super.onBackPressed();
+        } else if (home != null) home.reset(true);
         else SafeLauncher.openHomeSettings(this);
     }
 

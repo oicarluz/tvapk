@@ -1,0 +1,164 @@
+name: Cajuz TV touch on Android handset
+on:
+  push:
+    branches: [sage/touch-alpha20]
+    paths: [.github/workflows/cajuz-tv-touch.yml]
+permissions:
+  contents: read
+jobs:
+  touch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: new
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: eb943afe0b713b2b947c096ee1e7ff0ee0430a40
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Assemble touch candidate and run regressions
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          "$sdk" 'platforms;android-35' 'build-tools;35.0.0'
+          (cd new && python3 tools/prepare-launcher.py ../upstream && gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace)
+      - name: Boot isolated Android handset using the proven upgrade recipe
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          avdmanager="$(dirname "$sdk")/avdmanager"
+          images='system-images;android-35;google_apis_playstore;x86_64'
+          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
+          "$sdk" 'emulator' 'platform-tools' "$images"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-recents-evidence"
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          timeout 300 "$adb" wait-for-device
+          for i in {1..80}; do
+            if [[ "$(timeout 10 "$adb" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then
+              timeout 15 "$adb" shell pm list features > "$RUNNER_TEMP/atv-features"
+              grep -x 'feature:android.hardware.touchscreen' "$RUNNER_TEMP/atv-features"
+              ! grep -x "feature:android.software.leanback" "$RUNNER_TEMP/atv-features"
+              timeout 15 "$adb" shell input keyevent KEYCODE_WAKEUP
+              timeout 15 "$adb" shell wm dismiss-keyguard
+              exit 0
+            fi
+            sleep 3
+          done
+          tail -35 "$RUNNER_TEMP/emulator.log"
+          exit 1
+      - name: Use touch on the Android handset
+        run: |
+          cat > "$RUNNER_TEMP/phone-scenario.sh" <<'PHONE'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          : "${GITHUB_ACTIONS:?Disposable Android handset only}"
+          out="$1"
+          mkdir -p "$out"
+          adb="$ANDROID_HOME/platform-tools/adb"
+          pkg=br.com.cajuz.tv
+          dev() { timeout --kill-after=5 35 "$adb" -s emulator-5554 "$@"; }
+          trap 'rc=$?; echo "Handset test failed at line $LINENO (exit $rc)"; dev shell dumpsys activity activities > "$out/activities.txt" || true; dev logcat -d -b crash > "$out/crash.log" || true; exit "$rc"' ERR
+          timeout --kill-after=5 100 "$adb" -s emulator-5554 install --no-streaming new/app/build/outputs/apk/debug/app-debug.apk
+          dev shell wm size 1080x1920
+          dev shell wm density 420
+          dev shell settings put system accelerometer_rotation 0
+          dev shell settings put system user_rotation 0
+          dev shell run-as "$pkg" mkdir -p files shared_prefs
+          python3 - <<'PY' | dev shell -T "run-as $pkg tee files/library.json >/dev/null"
+          import json
+          channels=[dict(id=f"touch{i}.br",name=f"Canal Toque {i:02d}",group="Teste",logo="",url=f"http://10.0.2.2:9/fixture{i}.m3u8",country="BR",number=i) for i in range(1,26)]
+          print(json.dumps(dict(sources=[dict(id="touch",name="Lista sintética",url="",epg="",enabled=True,channels=channels)],favorites=["channel:BR:touch1.br"],hidden=[],hiddenGroups=[],hiddenCountries=[],shownChannels=[])))
+          PY
+          printf '%s\n' '<map><boolean name="seeded" value="true"/><boolean name="ramysSeeded" value="true"/></map>' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_defaults.xml >/dev/null"
+          printf '%s\n' '<map><string name="startup">idle</string></map>' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_options.xml >/dev/null"
+          dev shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | tee "$out/start.txt"
+          grep -F 'Status: ok' "$out/start.txt"
+          bounds(){
+              local query="$1" result="" tries="${2:-8}"
+              for ((i=0;i<tries;i++)); do
+                  if dev shell uiautomator dump /sdcard/cajuz-touch.xml > /dev/null &&
+                     dev pull /sdcard/cajuz-touch.xml "$out/current.xml" > /dev/null 2>&1; then
+                      result="$(python3 - "$out/current.xml" "$query" <<'PY'
+          import re,sys,xml.etree.ElementTree as ET
+          for n in ET.parse(sys.argv[1]).iter("node"):
+              if sys.argv[2] in (n.get("text"), n.get("content-desc")):
+                  x,y,x2,y2=map(int,re.findall(r"\d+", n.attrib["bounds"]))
+                  if x2>x and y2>y:
+                      print((x+x2)//2,(y+y2)//2)
+                      break
+          PY
+          )"
+                      if [[ -n "$result" ]]; then echo "$result"; return 0; fi
+                  fi
+                  sleep 1
+              done
+              echo "Not visible: $query" >&2; return 1
+          }
+          tap() { local x y coords; coords="$(bounds "$1")"; read -r x y <<< "$coords"; dev shell input tap "$x" "$y"; }
+          hold() { local x y coords; coords="$(bounds "$1")"; read -r x y <<< "$coords"; dev shell input swipe "$x" "$y" "$x" "$y" 1100; }
+          ready="$(bounds 'Canal Toque 01')"
+          test -n "$ready"
+          dev exec-out screencap -p > "$out/01-phone-home.png"
+          python3 - "$out/01-phone-home.png" <<'PY'
+          import struct,sys
+          w,h=struct.unpack(">II",open(sys.argv[1],"rb").read(24)[16:24])
+          assert h>w,(w,h)
+          PY
+          tap Canais
+          bounds 'Canal Toque 01'
+          dev exec-out screencap -p > "$out/02-library.png"
+          # Touch scroll, not directional keys.
+          dev shell input swipe 530 1650 530 570 480
+          bounds 'Canal Toque 01' 1 && { echo 'Library did not scroll'; exit 1; }
+          tap 'Buscar por nome ou número'
+          dev shell input text 17
+          tap Buscar
+          bounds 'Canal Toque 17'
+          hold 'Canal Toque 17'
+          tap 'Ocultar canal'
+          tap Ocultar
+          dev shell run-as "$pkg" cat files/library.json > "$out/library-after.json"
+          python3 - "$out/library-after.json" <<'PY'
+          import json,sys
+          j=json.load(open(sys.argv[1]))
+          assert "channel:BR:touch17.br" in j["hidden"], j["hidden"]
+          assert "channel:BR:touch1.br" in j["favorites"],j["favorites"]
+          PY
+          dev exec-out screencap -p > "$out/03-after-hide.png"
+          tap Voltar
+          tap Apps
+          bounds 'Todos os apps'
+          tap Voltar
+          bounds 'Canal Toque 01'
+          dev logcat -d -b crash > "$out/crash.log"
+          if grep -q "Process: $pkg" "$out/crash.log"; then exit 1; fi
+          echo "PASS touch: portrait launcher, tap, swipe, search, long press hide, persisted hidden selection, app drawer and Back."
+          PHONE
+          bash "$RUNNER_TEMP/phone-scenario.sh" "$RUNNER_TEMP/touch-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cajuz-phone-touch-evidence
+          path: |
+            ${{ runner.temp }}/touch-evidence/
+            new/app/build/test-results/testDebugUnitTest/
+          retention-days: 3
