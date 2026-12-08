@@ -152,7 +152,10 @@ jobs:
               assert len(hits) == 1, (text, len(hits))
               return tuple(map(int, re.findall(r'\d+', hits[0].attrib['bounds'])))
           first, second = bounds(sys.argv[2]), bounds(sys.argv[3])
-          assert first[1] == second[1] and first[0] < second[0], (first, second)
+          # Font metrics can shift the text bounds without changing the card row.
+          overlap = min(first[3], second[3]) - max(first[1], second[1])
+          shorter = min(first[3] - first[1], second[3] - second[1])
+          assert shorter > 0 and overlap * 2 >= shorter and first[2] < second[0], (first, second)
           PY
           }
           home=br.com.cajuz.tv/.HomeActivity
