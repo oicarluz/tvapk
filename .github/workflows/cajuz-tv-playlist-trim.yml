@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           python3 tools/prepare-launcher.py ../upstream
           gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
-      - name: Boot isolated Android TV using the proven upgrade recipe
+      - name: Boot Android TV with a 720p landscape display
         run: |
           set -euo pipefail
           test -c /dev/kvm
@@ -46,8 +46,15 @@ jobs:
           "$sdk" 'emulator' 'platform-tools' "$images"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-recents-evidence"
-          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
-          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          device_args=()
+          if "$avdmanager" list device -c | grep -Fxq tv_720p; then
+            device_args+=(--device tv_720p)
+          fi
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force "${device_args[@]}"
+          config="$ANDROID_AVD_HOME/cajuz_tv_fixture.avd/config.ini"
+          sed -i -E '/^(hw\.lcd\.(width|height|density)|hw\.initialOrientation|skin\.(name|path))=/d' "$config"
+          printf '%s\n' 'hw.lcd.width=1280' 'hw.lcd.height=720' 'hw.lcd.density=213' 'hw.initialOrientation=landscape' 'skin.name=1280x720' 'skin.path=1280x720' >> "$config"
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -skin 1280x720 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
           for i in {1..100}; do
             if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
@@ -74,47 +81,17 @@ jobs:
           dev shell am instrument -w -r "$test_runner" | tee "$RUNNER_TEMP/favorites-nsd.txt"
           grep -Fq CAJUZ_NSD_SYNC_PASS "$RUNNER_TEMP/favorites-nsd.txt"
           grep -Fq CAJUZ_PLAYLIST_TRIM_PASS "$RUNNER_TEMP/favorites-nsd.txt"
-      - name: Boot a clean Android TV 12 device for the Settings UI
-        run: |
-          set -euo pipefail
-          timeout 20 "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 emu kill
-          sleep 3
-          test -c /dev/kvm
-          sudo chmod a+rw /dev/kvm
-          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          avdmanager="$(dirname "$sdk")/avdmanager"
-          images='system-images;android-31;android-tv;x86'
-          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
-          "$sdk" 'emulator' 'platform-tools' "$images"
-          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
-          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-recents-evidence"
-          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_ui31 --package "$images" --force
-          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_ui31 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator-ui31.log" 2>&1 &
-          adb="$ANDROID_HOME/platform-tools/adb"
-          for i in {1..100}; do
-            if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
-               [[ "$(timeout 10 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] &&
-               timeout 15 "$adb" -s emulator-5554 shell pm list features > "$RUNNER_TEMP/atv-features" 2>/dev/null &&
-               grep -qx 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"; then
-              echo 'Android TV ready: ADB online, boot complete, Leanback present.'
-              exit 0
-            fi
-            sleep 3
-          done
-          "$adb" devices -l || true
-          tail -35 "$RUNNER_TEMP/emulator-ui31.log"
-          exit 1
       - name: Navigate to favorites pairing with the TV remote
-        if: always()
         run: |
           set -euo pipefail
           adb="$ANDROID_HOME/platform-tools/adb"
           dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
           trap 'dev shell dumpsys activity activities > "$RUNNER_TEMP/favorites-activities.txt" || true; dev logcat -d -b crash > "$RUNNER_TEMP/favorites-crashes.txt" || true; dev exec-out screencap -p > "$RUNNER_TEMP/favorites-settings-screen.png" || true; dev shell dumpsys window windows > "$RUNNER_TEMP/favorites-windows.txt" || true' EXIT
           dev install cajuz/app/build/outputs/apk/debug/app-debug.apk
-          # Use the TV image’s original display profile: forcing mdpi crashes its SystemUI volume resources.
-          dev shell wm size
+          # Reject an accidental phone/portrait hardware fixture.
+          physical="$(dev shell wm size | tr -d '\r')"
+          echo "$physical"
+          grep -Fq 'Physical size: 1280x720' <<< "$physical"
           dev shell wm density
           for animation in window_animation_scale transition_animation_scale animator_duration_scale; do
             dev shell settings put global "$animation" 0
@@ -180,6 +157,19 @@ jobs:
           nav_to iptv 'Sincronizar favoritos'
           wait_label dialog 'Criar código'
           find_label "$RUNNER_TEMP/favorites-settings-dialog.xml" 'Digitar código'
+          dev shell input dpad keyevent KEYCODE_DPAD_DOWN
+          capture dialog-focused
+          python3 - "$RUNNER_TEMP/favorites-settings-dialog-focused.xml" <<'PY'
+          import sys,xml.etree.ElementTree as E
+          root=E.parse(sys.argv[1])
+          row=next(n for n in root.iter('node') if n.get('text','').casefold()=='digitar código')
+          assert row.get('focused')=='true' or any(
+              n.get('focused')=='true' and row in list(n.iter('node')) for n in root.iter('node') if n.get('class')!='android.widget.ListView'
+          ), 'Digitar código not reached from first row with DPAD_DOWN'
+          PY
+          dev shell input dpad keyevent KEYCODE_DPAD_CENTER
+          wait_label pair-input 'Entrar no grupo'
+          find_label "$RUNNER_TEMP/favorites-settings-pair-input.xml" 'Código de outra TV'
           echo 'CAJUZ_SYNC_SETTINGS_PASS: Settings row and remote pairing dialog verified.'
       - name: Encrypt the unsigned build for local signing after tests
         working-directory: cajuz
