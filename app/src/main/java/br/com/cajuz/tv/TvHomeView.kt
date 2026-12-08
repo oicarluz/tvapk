@@ -410,8 +410,10 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                     val tile=tiles(pressedRow).firstOrNull{it.id==pressedItem}
                     if(tile!=null){
                         if(pressedRow=="header"&&navigation.closeRail())navRevision++
-                        navigation.clearCrossing()
-                        if(e.eventTime-pressedAt>=RemoteNavigationPolicy.LONG_OK_MS&&tile.longClick!=null)tile.longClick.invoke()else tile.click.invoke()
+                        val holdOptions=e.eventTime-pressedAt>=RemoteNavigationPolicy.LONG_OK_MS&&tile.longClick!=null
+                        // Like MENU, merely opening a real favorite's options does not move focus.
+                        if(!holdOptions||pressedRow!="favorites"||tile.channel==null)navigation.clearCrossing()
+                        if(holdOptions)tile.longClick?.invoke()else tile.click.invoke()
                     }
                 }
             }
