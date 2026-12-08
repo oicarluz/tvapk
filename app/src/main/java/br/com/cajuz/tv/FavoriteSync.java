@@ -132,16 +132,17 @@ final class FavoriteSync {
         FavoriteSync sync=get(activity);
         String active=sync.groupCode();
         if(active.isEmpty()){
-            CajuzDesign.dialog(activity).setTitle("Sincronizar favoritos")
-              .setMessage("Conecte as TVs à mesma rede local e use o mesmo código. Nenhuma TV é a principal. Só canais reconhecidos nas duas listas aparecem nas duas TVs.")
-              .setPositiveButton("Criar código",(d,i)->sync.configure(activity,FavoriteSyncState.newCode()))
-              .setNeutralButton("Digitar código",(d,i)->{
+            android.app.AlertDialog dialog=CajuzDesign.dialog(activity).setTitle("Sincronizar favoritos")
+              .setItems(new String[]{"Criar código","Digitar código"},(d,i)->{
+                  if(i==0){sync.configure(activity,FavoriteSyncState.newCode());return;}
                   EditText input=CajuzDesign.editText(activity);input.setSingleLine(true);
                   input.setHint("Código de outra TV");input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
                   CajuzDesign.dialog(activity).setTitle("Entrar no grupo").setView(input)
                     .setNegativeButton("Cancelar",null)
                     .setPositiveButton("Entrar",(a,b)->sync.configure(activity,input.getText().toString().trim())).show();
-              }).setNegativeButton("Voltar",null).show();
+              }).show();
+            android.widget.ListView choices=dialog.getListView();
+            if(choices!=null){choices.requestFocus();choices.setSelection(0);}
         }else{
             long seen=sync.lastPeer;
             boolean paused=sync.preferences.getBoolean("paused",false);
