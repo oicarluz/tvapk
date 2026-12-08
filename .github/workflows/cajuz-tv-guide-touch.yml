@@ -2,6 +2,7 @@ name: Cajuz TV 1.4.1-alpha26 remote and guide validation
 on:
   push:
     branches: [sage/tv-guide-touch]
+    paths: [app/**, tools/**, build.gradle, settings.gradle]
 permissions:
   contents: read
 jobs:
@@ -219,44 +220,3 @@ jobs:
             ${{ runner.temp }}/cajuz-live-remote-evidence/
             ${{ runner.temp }}/cajuz-build.log
           if-no-files-found: warn
-      - name: Seal release for local permanent signing
-        run: |
-          set -euo pipefail
-          mkdir -p handoff
-          cat > "$RUNNER_TEMP/recipient.pem" <<'CERT'
-          -----BEGIN CERTIFICATE-----
-          MIIEOzCCAqOgAwIBAgIUF9Gu3Vf8joorJXHmx7tEigiXhG0wDQYJKoZIhvcNAQEL
-          BQAwLTErMCkGA1UEAwwiQ2FqdXogVFYgYWxwaGEyNiB0cmFuc2llbnQgaGFuZG9m
-          ZjAeFw0yNjEyMDgxODE1MTlaFw0yNjEyMTUxODE1MTlaMC0xKzApBgNVBAMMIkNh
-          anV6IFRWIGFscGhhMjYgdHJhbnNpZW50IGhhbmRvZmYwggGiMA0GCSqGSIb3DQEB
-          AQUAA4IBjwAwggGKAoIBgQCoePDx4KwZfHyjT/UTtE25G1FOJe2TTEHDVo5CCNJi
-          lQNf1Ly8LeAT8fbZxXnbPKd3gCuSEYNF1k2W6t2BR4MLlYrb8TA7XcPaAPb7bnd3
-          yWobzFvVLznCoffPz6C8o2EsFSso9+iijAZfV7qs+logJZsW96mabCBi/RGVHKeQ
-          x9RU9X4rgkeK3y2oUFFbdAr8QM7NNDwqkyoWVJeJQJEonCRzd2nhTo4bk/0P1KWt
-          qBuRLanv/0Ky/e58//OwZmbnLVtEW0jte78UF/oMrbwDFrs1fp0bUtiTy4G08+4k
-          0hytX3xAaVyeFw+82dAa5/kCzZBBXk0+d2z9oRoz/Mu93TQ07wDinpNloqW2loqw
-          DE+JdBUdBQjH7ngni0r5Gr/bSY+PI6HCiNA5x658Es5jsfs4lXn0w437g2+Gzlgh
-          EtuGFonXP5aV7mVPBk7O/16ARz8fggpfPZF3nwjNAxb67aXh6+ipN4rZxiqF0d/R
-          CTjVGQlvABbThDMaznnlsEUCAwEAAaNTMFEwHQYDVR0OBBYEFJzVsnMjcnanSXhA
-          mJya6Jh+6QxKMB8GA1UdIwQYMBaAFJzVsnMjcnanSXhAmJya6Jh+6QxKMA8GA1Ud
-          EwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAGP8uGUfJdsU4f2iDwBgSCrH
-          tkvckCKycshaIne2aT7+WLRTOPU1ECHMgRFXZAnV3ZgUA6OFwdSCIHfN7mY9udBG
-          rBuw7Zi3nGBJgHJIUtr96sTrqnkG0owzh+9b8OvByNiET9xSeKdHKd6d/Zm0saRz
-          KHZJ/iN+uPWfeV6TSWTrmLzaM022qrvp7oIU2Rdcjfkq8DLHP2cd6MfhB8MF5Exm
-          CIJnjgvmpydMb9tZcChzgzZD9cMvAUg7bsyvTNQFsfZFeZWO3Paf77pHAlmaTadO
-          Emu8fkEySLeQJG60btRMG5xUeC4u/x58a7qdDXqbHhB3eHUa+SyS0JvZDWYjvVWL
-          7HIlkBHR78NrTgRdrK2SauDc5eVPCEZ0uVefdV5lxL8rLuSdqfL3DliRKv8buN6m
-          l33m9LMIJDcwnEEjjpuFD/hWTL+6cDVnx1PVKoPPTnq/kzwOwlGU0Ux+hsX88uHm
-          giA8vtwxh8vpdgsplB+Tv51g525rtWq4t6L8GNdwPQ==
-          -----END CERTIFICATE-----
-          CERT
-          bt="$ANDROID_HOME/build-tools/35.0.0"
-          "$bt/zipalign" -f -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
-          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$RUNNER_TEMP/aligned.apk" -out handoff/Cajuz-TV-1.4.1-alpha26-build.cms "$RUNNER_TEMP/recipient.pem"
-          (cd handoff && sha256sum * > SHA256SUMS.txt)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Cajuz-TV-1.4.1-alpha26-private-handoff
-          path: handoff/
-          retention-days: 1
-          if-no-files-found: error
