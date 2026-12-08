@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 9e37bfc6a48fafca4879ed3fa693e01a7d01deb6
+          ref: 3491af5354332dae1674e0c6ec096346432d365f
           path: new
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -28,7 +28,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - name: Assemble alpha26 debug and isolated fixtures
+      - name: Assemble alpha28 debug and isolated fixtures
         run: |
           set -euo pipefail
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -117,8 +117,13 @@ jobs:
           "$sdk" 'emulator' 'platform-tools' "$images"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-recents-evidence"
-          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
-          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          device_args=()
+          if "$avdmanager" list device -c | grep -Fxq tv_720p; then device_args+=(--device tv_720p); fi
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force "${device_args[@]}"
+          config="$ANDROID_AVD_HOME/cajuz_tv_fixture.avd/config.ini"
+          sed -i -E '/^(hw\.lcd\.(width|height|density)|hw\.initialOrientation|skin\.(name|path))=/d' "$config"
+          printf '%s\n' 'hw.lcd.width=1280' 'hw.lcd.height=720' 'hw.lcd.density=213' 'hw.initialOrientation=landscape' 'skin.name=1280x720' 'skin.path=1280x720' >> "$config"
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -skin 1280x720 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
           for i in {1..100}; do
             if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
@@ -143,6 +148,8 @@ jobs:
           trap 'rc=$?; echo "Smoke failed at line $LINENO (exit $rc)"; timeout 8 "$adb" devices -l || true; tail -25 "$RUNNER_TEMP/emulator.log" || true; exit "$rc"' ERR
           sdkver="$(dev shell getprop ro.build.version.sdk | tr -d '\r')"
           [[ "$sdkver" == 36 ]]
+          dev shell wm size | grep -F 'Physical size: 1280x720'
+          for anim in window_animation_scale transition_animation_scale animator_duration_scale; do dev shell settings put global "$anim" 0; done
           install_tv() {
             local source="$1" name="$2" how="${3:-}"
             local local_apk="/data/local/tmp/cajuz-$name.apk"
@@ -153,8 +160,8 @@ jobs:
               timeout --kill-after=5s 190 "$adb" -s emulator-5554 shell pm install "$local_apk"
             fi
           }
-          install_tv new/app/build/outputs/apk/debug/app-debug.apk alpha26 | tee "$RUNNER_TEMP/alpha26.install"
-          grep -qx Success <(tr -d '\r' < "$RUNNER_TEMP/alpha26.install")
+          install_tv new/app/build/outputs/apk/debug/app-debug.apk alpha28 | tee "$RUNNER_TEMP/alpha28.install"
+          grep -qx Success <(tr -d '\r' < "$RUNNER_TEMP/alpha28.install")
           for x in a b; do
             install_tv "$RUNNER_TEMP/cajuz-fixture-apps/fixture-$x.apk" "sample-$x" | tee "$RUNNER_TEMP/install-sample-$x"
             grep -qx Success <(tr -d '\r' < "$RUNNER_TEMP/install-sample-$x")
@@ -234,10 +241,13 @@ jobs:
             echo "UI assertion failed: '$2' (${3:-present}) in $1"; return 1
           }
           dev logcat -c
-          open_home alpha26
+          open_home alpha28
           await_node home "Todos os apps"
           tap home "Todos os apps"
-          await_node drawer-root Recentes selected
+          if ! await_node drawer-root Recentes selected; then
+            dev exec-out screencap -p > "$out/drawer-opening-failure.png"
+            exit 1
+          fi
           key KEYCODE_DPAD_CENTER
           await_node recent-before "$a" selected
           key KEYCODE_DPAD_RIGHT
