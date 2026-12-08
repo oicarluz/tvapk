@@ -122,30 +122,40 @@ jobs:
               if grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$dir/activities.txt" | grep -Fq "$1"; then return 0; fi
               sleep 1
             done
+            echo "Activity not resumed: $1" >&2
+            grep -Ei 'resumed|focused' "$dir/activities.txt" | tail -12 || true
             return 1
           }
-          hit() {
-            local name="$1" stage="$2" coords
-            for i in {1..6}; do
-              capture "$stage"
-              if coords="$(python3 - "$dir/$stage.xml" "$name" <<'PY'
-          import re, sys
+          expect_focus() {
+            local label="$1" frame="$2"
+            capture "$frame"
+            python3 - "$dir/$frame.xml" "$dir/$frame.png" "$label" <<'PY_FOCUS'
+          import re,sys
           from xml.etree import ElementTree as E
-          hits = [n for n in E.parse(sys.argv[1]).iter("node")
-                  if sys.argv[2] in (n.get("text"), n.get("content-desc"))]
-          assert len(hits) == 1, (sys.argv[2], len(hits))
-          x,y,u,v = map(int,re.findall(r'\d+',hits[0].attrib['bounds']))
-          assert u > x and v > y
-          print((x+u)//2,(y+v)//2)
-          PY
-          )"; then
-                read -r x y <<< "$coords"
-                dev shell input tap "$x" "$y"
-                return
-              fi
-              sleep .5
-            done
-            return 1
+          from PIL import Image
+          nodes=list(E.parse(sys.argv[1]).iter('node'))
+          label=sys.argv[3]
+          hits=[n for n in nodes if label in (n.get("text"),n.get("content-desc"))]
+          assert len(hits)==1,(label,len(hits))
+          node=hits[0]
+          if node.get("selected") == "true" or node.get("focused") == "true":
+              sys.exit(0)
+          im=Image.open(sys.argv[2]).convert('RGB')
+          x1,y1,x2,y2=map(int,re.findall(r"\d+",node.attrib["bounds"]))
+          xs=range(x1+(x2-x1)//4,x2-(x2-x1)//4)
+          ys={y for y in (*range(y1-5,y1+7),*range(y2-6,y2+5)) if 0<=y<im.height}
+          assert xs and any(sum(min(im.getpixel((x,y)))>=230 for x in xs)/len(xs)>.72 for y in ys), label
+          PY_FOCUS
+          }
+          go_pinned() {
+            local letter="$1" checkpoint="$2" other direction
+            key KEYCODE_DPAD_UP KEYCODE_DPAD_UP KEYCODE_DPAD_UP
+            key KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN
+            if expect_focus "00 Cajuz Fixture ${letter^^}" "$checkpoint"; then return 0; fi
+            if [[ "$letter" == a ]]; then other=B; direction=KEYCODE_DPAD_LEFT; else other=A; direction=KEYCODE_DPAD_RIGHT; fi
+            expect_focus "00 Cajuz Fixture $other" "$checkpoint-other"
+            key "$direction"
+            expect_focus "00 Cajuz Fixture ${letter^^}" "$checkpoint-target"
           }
           recent_file() { dev shell run-as "$pkg" cat files/recent-apps 2>/dev/null | tr -d '\r'; }
           check_recent() {
@@ -188,7 +198,8 @@ jobs:
           resumed "$component"
           for spec in a1 b1 a2; do
             letter="${spec:0:1}"
-            hit "00 Cajuz Fixture ${letter^^}" "launch-$spec"
+            go_pinned "$letter" "launch-$spec"
+            key KEYCODE_DPAD_CENTER
             resumed "br.com.cajuz.fixture.$letter/"
             key KEYCODE_BACK
             resumed "$component"
@@ -204,16 +215,28 @@ jobs:
           [[ "$new_pid" =~ ^[0-9]+$ && "$old_pid" != "$new_pid" ]]
           echo "$old_pid -> $new_pid" | tee "$dir/home-pid.txt"
           check_recent a b restarted
-          hit 'Todos os apps' drawer-entry
-          hit 'Recentes' recents-entry
+          key KEYCODE_DPAD_DOWN KEYCODE_DPAD_RIGHT
+          expect_focus 'Todos os apps' drawer-entry
+          key KEYCODE_DPAD_CENTER
+          for i in {1..8}; do
+            if expect_focus 'Recentes' recents-entry; then break; fi
+            sleep .5
+          done
+          expect_focus 'Recentes' recents-ready
+          key KEYCODE_DPAD_CENTER
           order restarted-recents a b
           echo 'PASS A-B-A stayed ordered and deduplicated after a new Home process.'
-          hit '00 Cajuz Fixture B' recent-launch
+          key KEYCODE_DPAD_RIGHT
+          expect_focus '00 Cajuz Fixture B' recent-launch
+          key KEYCODE_DPAD_CENTER
           resumed 'br.com.cajuz.fixture.b/'
           key KEYCODE_BACK
           resumed "$component"
-          sleep .5
-          order reordered-recents b a
+          for i in {1..8}; do
+            if order reordered-recents b a; then break; fi
+            sleep .5
+          done
+          order restored-recents b a
           check_recent b a after
           # No D-pad movement between Back and OK. If focus were restored by the old index, OK would open A.
           key KEYCODE_DPAD_CENTER
@@ -255,7 +278,9 @@ jobs:
           tail -35 "$RUNNER_TEMP/emulator.log"
           exit 1
       - name: Check Recentes history and return after a cold start
-        run: bash "$RUNNER_TEMP/check-recents-restart.sh" "$RUNNER_TEMP/cajuz-recents-evidence"
+        run: |
+          python3 -c 'import PIL' || (sudo apt-get update && sudo apt-get install -y python3-pil)
+          bash "$RUNNER_TEMP/check-recents-restart.sh" "$RUNNER_TEMP/cajuz-recents-evidence"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
