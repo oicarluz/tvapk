@@ -201,7 +201,8 @@ jobs:
           <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
           <map><string name="channel:BR:fixture.br">1</string><string name="channel:BR:ranked.br">0</string></map>
           DATA
-          dev shell run-as "$pkg" grep -F '>preview<' shared_prefs/cajuz_options.xml
+          dev exec-out run-as "$pkg" cat shared_prefs/cajuz_options.xml > "$RUNNER_TEMP/seeded.options"
+          grep -F -- '>preview<' "$RUNNER_TEMP/seeded.options"
           first_install() { dev shell dumpsys package "$pkg" | sed -n 's/^[[:space:]]*firstInstallTime=//p' | sed -n '1p'; }
           capture() {
             dev shell run-as "$pkg" cat files/library.json > "$RUNNER_TEMP/$1.library"
