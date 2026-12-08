@@ -1,10 +1,107 @@
 package br.com.cajuz.tv;
+
 import org.junit.Test;
 import java.util.*;
 import static org.junit.Assert.*;
+
 public class HomeNavigationTest {
-    private Map<String,List<String>> rows(){Map<String,List<String>> m=new LinkedHashMap<>();m.put("header",Arrays.asList("search","profile"));m.put("hero",Collections.singletonList("player"));m.put("favorites",Arrays.asList("a","b","add"));m.put("apps",Arrays.asList("netflix","youtube","add"));m.put("watch",Collections.emptyList());m.put("tv",Arrays.asList("source","title"));m.put("movie",Collections.singletonList("source"));return m;}
-    @Test public void verticalAndHorizontalAreIndependent(){HomeNavigation n=new HomeNavigation();n.sync(rows());assertEquals("hero",n.getRow());n.vertical(1);assertEquals("favorites",n.getRow());n.horizontal(1);assertEquals("b",n.getItem());n.vertical(1);assertEquals("apps",n.getRow());n.horizontal(1);n.vertical(1);assertEquals("tv",n.getRow());n.vertical(-1);assertEquals("youtube",n.getItem());n.vertical(-1);assertEquals("b",n.getItem());n.vertical(-1);n.vertical(-1);assertEquals("header",n.getRow());n.vertical(-1);assertEquals("header",n.getRow());}
-    @Test public void emptyOrChangedRowsDoNotTrapFocus(){HomeNavigation n=new HomeNavigation();Map<String,List<String>> m=rows();n.sync(m);n.go("favorites");n.horizontal(1);m.put("favorites",Collections.singletonList("add"));n.sync(m);assertEquals("add",n.getItem());m.remove("favorites");n.sync(m);assertEquals("hero",n.getRow());n.vertical(1);assertEquals("apps",n.getRow());}
-    @Test public void backToHeroPreservesLastCard(){HomeNavigation n=new HomeNavigation();n.sync(rows());n.go("apps");n.horizontal(1);n.go("hero");n.go("apps");assertEquals("youtube",n.getItem());}
+    private Map<String,List<String>> rows(int channelCount,int appCount){
+        Map<String,List<String>> rows=new LinkedHashMap<>();
+        rows.put("header",List.of("search","profile"));
+        rows.put("hero",List.of("player"));
+        rows.put("app-tools",List.of("pin","drawer"));
+        List<String> apps=new ArrayList<>(),favorites=new ArrayList<>();
+        for(int i=0;i<appCount;i++)apps.add(i==7?"Twitch":"app:"+i);
+        for(int i=0;i<channelCount;i++)favorites.add("fav:"+i);
+        rows.put("apps",apps);
+        rows.put("favorites",favorites);
+        return rows;
+    }
+    private HomeNavigation create(){
+        HomeNavigation nav=new HomeNavigation();
+        nav.sync(rows(60,12));
+        return nav;
+    }
+    @Test public void playerEntersFavoritesWithoutLosingReturnPath(){
+        HomeNavigation nav=create();
+        nav.horizontal(1);
+        assertEquals("favorites",nav.getRow());
+        assertEquals("fav:3",nav.getItem());
+        nav.horizontal(-1);
+        assertEquals("hero",nav.getRow());
+        assertEquals("player",nav.getItem());
+    }
+    @Test public void immediateReversalReturnsToExactPinnedAppAndSecondRow(){
+        HomeNavigation nav=create();
+        nav.restore("apps","Twitch");
+        nav.horizontal(1);
+        assertEquals("favorites",nav.getRow());
+        assertEquals("fav:15",nav.getItem());
+        nav.horizontal(-1);
+        assertEquals("apps",nav.getRow());
+        assertEquals("Twitch",nav.getItem());
+    }
+    @Test public void movingWithinFavoritesDiscardsOriginalCrossing(){
+        HomeNavigation nav=create();
+        nav.restore("apps","Twitch");
+        nav.horizontal(1);
+        nav.vertical(-1);
+        nav.horizontal(-1);
+        assertEquals("apps",nav.getRow());
+        assertEquals("app:3",nav.getItem());
+        nav.horizontal(1);
+        assertEquals("fav:12",nav.getItem());
+    }
+    @Test public void movingWithinTargetGridHorizontallyAlsoDiscardCrossing(){
+        HomeNavigation nav=create();
+        nav.restore("apps","Twitch");
+        nav.horizontal(1);
+        nav.horizontal(1);
+        assertEquals("fav:16",nav.getItem());
+        nav.horizontal(-1);
+        assertEquals("fav:15",nav.getItem());
+        nav.vertical(-1);
+        nav.horizontal(-1);
+        assertEquals("app:3",nav.getItem());
+    }
+    @Test public void returnsToClosestVisibleAppRowAfterGridScroll(){
+        HomeNavigation nav=create();
+        nav.restore("favorites","fav:48");
+        assertTrue(nav.getFavoritesTopRow()>0);
+        int before=nav.getFavoritesTopRow();
+        nav.horizontal(-1);
+        assertEquals("apps",nav.getRow());
+        assertEquals("Twitch",nav.getItem());
+        nav.horizontal(1);
+        assertEquals("fav:48",nav.getItem());
+        assertEquals(before,nav.getFavoritesTopRow());
+        nav.vertical(-1);
+        assertEquals("fav:45",nav.getItem());
+    }
+    @Test public void appGridNeverWrapsAtLeftEdgeAndClampsPartialBottomRow(){
+        HomeNavigation nav=new HomeNavigation();
+        nav.sync(rows(60,11));
+        nav.restore("apps","Twitch");
+        nav.vertical(1);
+        assertEquals("app:10",nav.getItem());
+        nav.restore("apps","app:4");
+        nav.horizontal(-1);
+        assertEquals("app:4",nav.getItem());
+    }
+    @Test public void emptyPanelsAndStaleCrossingDoNotTrapFocus(){
+        HomeNavigation nav=create();
+        nav.restore("apps","Twitch");
+        nav.horizontal(1);
+        nav.sync(rows(0,7));
+        assertEquals("hero",nav.getRow());
+        nav.horizontal(1);
+        assertEquals("hero",nav.getRow());
+        nav.vertical(1);
+        assertEquals("app-tools",nav.getRow());
+        nav.sync(rows(0,0));
+        nav.vertical(1);
+        assertEquals("app-tools",nav.getRow());
+        nav.vertical(-1);
+        assertEquals("hero",nav.getRow());
+    }
 }

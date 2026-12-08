@@ -1,63 +1,55 @@
 package br.com.cajuz.tv
 
-import android.app.Activity
-import android.app.AlertDialog
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.drawable.Drawable
-import android.view.LayoutInflater
-import android.widget.FrameLayout
-import android.view.KeyEvent as AndroidKey
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.focus.*
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.input.key.*
-import androidx.compose.ui.layout.*
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.ui.PlayerView
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
-import kotlinx.coroutines.*
-import java.net.URL
-import java.text.SimpleDateFormat
-import java.util.*
-import java.util.concurrent.Executors
 
-
-@Composable internal fun ChannelRow(entries:List<HomeTile>,tileW:Dp,tileH:Dp,focused:Boolean,currentItem:String,playing:String?,ready:Boolean,
-    channelNumber:(MainActivity.Channel?)->String,logo:@Composable (String,Modifier)->Unit){
+@Composable internal fun FavoriteGrid(
+    entries:List<HomeTile>,g:HomeLayout.Geometry,focused:Boolean,currentItem:String,topRow:Int,playing:String?,ready:Boolean,
+    logo:@Composable (String,Modifier)->Unit,activate:(String,String,Boolean)->Unit,modifier:Modifier=Modifier
+){
     val p=LocalGlass.current
-    HomeRail("Canais favoritos",entries,tileW,tileH,focused,currentItem){tile,_->
-        val c=tile.channel
-        if(c==null)UtilityCard(tile)
-        else{
-            val onAir=ready&&playing==ChannelIdentity.key(c)
-            Column(Modifier.fillMaxSize().padding(horizontal=8.dp,vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                if(c.logo.isNotBlank())logo(c.logo,Modifier.weight(1f).fillMaxWidth().padding(top=if(onAir)22.dp else 0.dp))
-                Label(c.name,size=20.sp,weight=FontWeight.Medium,lines=1)
-            }
-            if(onAir){
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).background(p.accent))
-                Label("Ao vivo",Modifier.align(Alignment.TopCenter).background(p.base.copy(alpha=.94f),RoundedCornerShape(10.dp)).padding(horizontal=6.dp),size=20.sp,color=p.accent,weight=FontWeight.SemiBold)
+    val grid=rememberLazyGridState(initialFirstVisibleItemIndex=topRow*HomeLayout.FAVORITE_COLS)
+    LaunchedEffect(topRow,entries){
+        val first=topRow*HomeLayout.FAVORITE_COLS
+        if(first<entries.size&&(grid.firstVisibleItemIndex!=first||grid.firstVisibleItemScrollOffset!=0))grid.scrollToItem(first)
+    }
+    Column(modifier){
+        Box(Modifier.fillMaxWidth().height(HomeLayout.RAIL_TITLE.dp).padding(horizontal=HomeLayout.RAIL_PAD.dp),
+            contentAlignment=Alignment.CenterStart){
+            Label("Favoritos",size=18.sp,color=p.secondary,weight=FontWeight.Medium)
+        }
+        Spacer(Modifier.height(HomeLayout.RAIL_TITLE_GAP.dp))
+        LazyVerticalGrid(columns=GridCells.Fixed(HomeLayout.FAVORITE_COLS),modifier=Modifier.fillMaxSize(),state=grid,
+            verticalArrangement=Arrangement.spacedBy(HomeLayout.GRID_GAP.dp),horizontalArrangement=Arrangement.spacedBy(HomeLayout.GRID_GAP.dp),
+            contentPadding=PaddingValues(start=HomeLayout.RAIL_PAD.dp,end=HomeLayout.RAIL_PAD.dp,
+                top=HomeLayout.RAIL_PAD.dp,bottom=g.favoriteBottomPad.dp),userScrollEnabled=false){
+            items(entries,key={it.id}){tile->
+                val c=tile.channel
+                val selected=focused&&currentItem==tile.id
+                val onAir=c!=null&&ready&&playing==ChannelIdentity.key(c)
+                FocusCard(Modifier.fillMaxWidth().height(g.favoriteH.dp).homeTile(
+                    tile.title,selected,onAir,{activate("favorites",tile.id,false)},
+                    if(tile.longClick!=null)({activate("favorites",tile.id,true)}) else null
+                ),selected,utility=true){
+                    if(c==null){
+                        Box(Modifier.fillMaxSize().padding(horizontal=4.dp),contentAlignment=Alignment.Center){
+                            Label("+ Favorito",size=16.sp,color=p.secondary)
+                        }
+                    }else{
+                        Column(Modifier.fillMaxSize().padding(horizontal=8.dp,vertical=5.dp),
+                            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                            if(c.logo.isNotBlank())logo(c.logo,Modifier.weight(1f).fillMaxWidth(.8f))
+                            Label(c.name,size=16.sp,weight=FontWeight.Medium,lines=1)
+                        }
+                        if(onAir)Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(6.dp).background(p.accent,CircleShape))
+                    }
+                }
             }
         }
     }

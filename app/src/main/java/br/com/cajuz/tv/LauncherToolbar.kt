@@ -43,9 +43,9 @@ import java.util.*
 import java.util.concurrent.Executors
 
 
-@Composable private fun HeaderIcon(activity:Activity,tile:HomeTile,selected:Boolean){
+@Composable private fun HeaderIcon(activity:Activity,tile:HomeTile,selected:Boolean,activate:(String,String,Boolean)->Unit){
     val p=LocalGlass.current
-    Box(Modifier.size(TvTokens.headerHeight).clip(RoundedCornerShape(50)).nativeGlass(22.dp,selected,true)
+    Box(Modifier.size(TvTokens.headerHeight).homeTile(tile.title,selected,activate={activate("header",tile.id,false)}).clip(RoundedCornerShape(50)).nativeGlass(22.dp,selected,true)
         .then(if(selected)Modifier.border(2.dp,p.focus,RoundedCornerShape(50))else Modifier),contentAlignment=Alignment.Center){
         Canvas(Modifier.size(26.dp)){
             if(tile.id=="search"){
@@ -57,7 +57,7 @@ import java.util.concurrent.Executors
         }
     }
 }
-@Composable internal fun LauncherToolbar(activity:Activity,entries:List<HomeTile>,currentRow:String,currentItem:String,modifier:Modifier=Modifier,sleepText:String=""){
+@Composable internal fun LauncherToolbar(activity:Activity,entries:List<HomeTile>,currentRow:String,currentItem:String,modifier:Modifier=Modifier,sleepText:String="",activate:(String,String,Boolean)->Unit){
     var clock by remember{mutableStateOf(Ui.time(System.currentTimeMillis()))}
     LaunchedEffect(Unit){while(true){clock=Ui.time(System.currentTimeMillis());delay(15000)}}
     Row(modifier.fillMaxWidth().height(TvTokens.headerHeight),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
@@ -71,6 +71,6 @@ import java.util.concurrent.Executors
                 Text(it.title,color=LocalGlass.current.secondary,fontSize=20.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
         }
-        for(tile in entries)HeaderIcon(activity,tile,currentRow=="header"&&currentItem==tile.id)
+        for(tile in entries)HeaderIcon(activity,tile,currentRow=="header"&&currentItem==tile.id,activate)
     }
 }

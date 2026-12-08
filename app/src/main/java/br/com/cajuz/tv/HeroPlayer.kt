@@ -61,15 +61,16 @@ import java.util.concurrent.Executors
                             if(c!=null)Label(c.name,size=24.sp,weight=FontWeight.SemiBold,lines=1,color=if(hasUsableFrame)Color.White else p.text)
                             val staticCard=c==null&&!playback.full
                             Label(if(staticCard)startCard.title else playback.status,size=23.sp,weight=FontWeight.Medium,color=if(hasUsableFrame)Color.White else p.text,lines=2)
-                            val hint=if(staticCard)startCard.hint else when(playback.state){
-                                PlaybackPolicy.State.EMPTY->"OK · Configurar listas IPTV"
-                                PlaybackPolicy.State.OFFLINE,PlaybackPolicy.State.FAILED->"OK reconectar · ▶ próximo canal"
-                                PlaybackPolicy.State.LIBRARY_LOADING->"Carregando biblioteca"
-                                PlaybackPolicy.State.READY->if(playback.audioOnly)"Transmissão de áudio" else "Preparando vídeo"
-                                else->"Aguarde a transmissão"
-                            }
-                            if(hint.isNotBlank())Label(hint,color=if(hasUsableFrame)Color.White else p.secondary,size=20.sp,lines=2)
+
                         }
+                    }
+                }
+                if(!playback.full&&playback.hasFrame&&playback.ready&&!playback.showBufferNotice){
+                    val programme=playback.program?.title.orEmpty().trim()
+                    if(programme.isNotEmpty()){
+                        Label(programme,Modifier.align(Alignment.BottomStart).padding(horizontal=10.dp,vertical=8.dp)
+                            .background(Color.Black.copy(alpha=.72f),RoundedCornerShape(8.dp)).padding(horizontal=8.dp,vertical=3.dp),
+                            size=16.sp,color=Color.White,lines=1)
                     }
                 }
                 if(playback.full&&controls>=0){

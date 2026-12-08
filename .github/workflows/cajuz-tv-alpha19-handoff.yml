@@ -1,0 +1,90 @@
+name: Cajuz TV 1.4.1-alpha19 release candidate reviewed regression private signing handoff
+on:
+  push:
+    branches: [sage/home50-alpha19]
+    paths: [.github/workflows/cajuz-tv-alpha19-handoff.yml]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: eb943afe0b713b2b947c096ee1e7ff0ee0430a40
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check Android SDK
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar" || sdkmanager "platforms;android-35"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" || sdkmanager "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - run: python3 tools/prepare-launcher.py upstream
+      - name: Regression tests and build
+        run: |
+          set -o pipefail
+          gradle :app:testDebugUnitTest :app:assembleRelease --stacktrace 2>&1 | tee "$RUNNER_TEMP/cajuz-build.log" && exit 0
+          if grep -qiE 'status code 429|Too Many Requests|status code 503' "$RUNNER_TEMP/cajuz-build.log"; then
+            sleep 8
+            gradle :app:testDebugUnitTest :app:assembleRelease --stacktrace
+          else
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Cajuz-TV-test-results-1.4.1-alpha19
+          path: app/build/test-results/testDebugUnitTest/
+      - name: Seal release for local permanent signing
+        run: |
+          set -euo pipefail
+          mkdir -p handoff
+          cat > "$RUNNER_TEMP/recipient.pem" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEMTCCApmgAwIBAgIUY/iGt0qK7XE7stDysDW6rTGGWFwwDQYJKoZIhvcNAQEL
+          BQAwKDEmMCQGA1UEAwwdQ2FqdXogVFYgYWxwaGExOSBDSSB0cmFuc3BvcnQwHhcN
+          MjYxMjA4MDA0NjAwWhcNMjYxMjEwMDA0NjAwWjAoMSYwJAYDVQQDDB1DYWp1eiBU
+          ViBhbHBoYTE5IENJIHRyYW5zcG9ydDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCC
+          AYoCggGBAM0JeLYRvX/LzoyAETOSXoAFfWEOwzaUPttDy1Z+5VZ6/B1kpjRLLROb
+          Ksoi82vpvEFFfxX2LA0SL7iG7wXtl75eN5NZnyWT3pajtDpq/7e8OWAxQmzBb6Z9
+          rf1870YYnlJF287n4xqIp9uBzx6+GlR4V8AXPONKvi5DUtxer7Z+9k490DOhXxM6
+          lMX92jzeUQfH2xWfz8sh61QydNs2BtFQWhQ8HicNwLPsJL+A6IJEiGbaR4zeq63L
+          IsdSXfUtRSJM0qztFR339huDLE4rXb7XDgJmYQyefvCn6Cm4jyiYVoF798rPQem6
+          dPayR7JZEcrlc0K303r1FL5QF9C1SxcVy5MnzxnzlId+FKfYFmwnPanQVMkwhz15
+          dnKQytMBCH8k4G3F01wcuDmFq/xgQT87Rwpb2zBmatihuck/dgOrasHClo6KSHlq
+          L4b+IslhJsExKlT69AOaCQBGtwETJeHQJP5hXhT/ne5gPf8QQs7CrMWtZXFkIvkB
+          PGbaIgIwRwIDAQABo1MwUTAdBgNVHQ4EFgQUcIpkX22Bbs7jASPUfl/ochqPsS0w
+          HwYDVR0jBBgwFoAUcIpkX22Bbs7jASPUfl/ochqPsS0wDwYDVR0TAQH/BAUwAwEB
+          /zANBgkqhkiG9w0BAQsFAAOCAYEAfvOTyVc/IVv/f2fL/9/6bxigocLSq3TaJiyL
+          dq9jNcE40xB1TH37iSVdZ6J2NWGZ5Num7CESsWQ/AZGKY3QxOjWmvyt6DMIu5l0L
+          vZvU0ZPZ3POh0ttmhaXH9/jS8QtYs+7xbG7Z7V6xvn2Nr4fEoqy5Z3/TBjXF2r9n
+          5xQBN4X1VoCbsOb2qJn0p7feduZ0NBaYvRAxHk/dpRLuC/O0NUsXykERb+r8YXKN
+          SX7ui4hgPUVF61g62vgBG74k0tqOT6pvxTcIiPsDe98qQ2RatLKsi656/kY5oQL7
+          vnXKAVpR/VNiAR64FzcGah4nY6NvmvMvEx1mg47TNnwGJ6z81BLGKd10vsHkkVrG
+          1y++hSDpPWvqR3chPh1I5FVBbkPU8bXiWkuI6U+6P95EB0+/03GG6ddPEkytN0aJ
+          2/gFqudBAQJXQGQW0Qs8+Lb+2h9yOS1nSUORIXJHmbluNZXmcpNuiW9aTFx7guut
+          Xch9J7Itqsv5XM+s9x6ZXlGbe5bP
+          -----END CERTIFICATE-----
+          CERT
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/zipalign" -f -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$RUNNER_TEMP/aligned.apk" -out handoff/Cajuz-TV-1.4.1-alpha19-build.cms "$RUNNER_TEMP/recipient.pem"
+          cp "$bt/lib/apksigner.jar" handoff/apksigner.jar
+          (cd handoff && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cajuz-TV-1.4.1-alpha19-private-handoff
+          path: handoff/
+          retention-days: 1
+          if-no-files-found: error
