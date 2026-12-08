@@ -37,6 +37,10 @@ public final class HomeNavigation {
 
     public void sync(Map<String,List<String>> ordered){
         if(rows.equals(ordered))return;
+        final Crossing prior=crossing;
+        final int selectedSlot=prior!=null&&prior.direction==1
+            &&prior.dest.row.equals("favorites")&&current(prior.dest)
+            ?index(prior.dest.row,prior.dest.item):-1;
         Map<String,List<String>> previous=new LinkedHashMap<>(rows);
         rows.clear();
         indexes.clear();
@@ -54,7 +58,13 @@ public final class HomeNavigation {
             }
         }
         if(!rows.containsKey(row)){row="hero";railOrigin=null;}
-        if(crossing!=null&&(!contains(crossing.source)||!contains(crossing.dest)))crossing=null;
+        if(prior!=null&&(!contains(prior.source)||!contains(prior.dest))){
+            crossing=null;
+            // A removal can leave focus on a different tile in the same slot. Keep
+            // the immediate reverse only while that slot and its source both exist.
+            if(selectedSlot>=0&&row.equals("favorites")&&index(row)==selectedSlot&&contains(prior.source))
+                crossing=new Crossing(prior.source,here(),prior.direction);
+        }
         normalizeViewport();
     }
 
