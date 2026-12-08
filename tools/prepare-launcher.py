@@ -149,7 +149,7 @@ for p in (up/"app/src/io/freemytv").glob("*.java"):
             String enabledHomes=adb.shell("cmd package query-activities --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME");
             if (!cajuzHasHomeCandidate(enabledHomes,prior)) throw new IOException("Launcher de retorno não está disponível. Nada foi alterado.");
             JSONObject latest=state(c);
-            latest.put("originalHome",prior).put("homeReverted",false);
+            latest.put("originalHome",prior);
             save(c,latest);
             check(adb.shell("cmd package set-home-activity "+HOME_ACTIVITY),"Success","Android recusou o Cajuz como aplicativo inicial");
             cajuzConfirmResolvedHome(adb,HOME_ACTIVITY,"O Android aceitou a solicitação, mas não confirmou o Cajuz TV como destino da Home. O launcher original não foi desativado.");
