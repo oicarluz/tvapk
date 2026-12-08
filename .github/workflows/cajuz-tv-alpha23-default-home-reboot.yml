@@ -1,0 +1,202 @@
+name: Cajuz TV alpha23 default Home after Android TV 12 reboot
+on:
+  push:
+    branches: [sage/tv-alpha23-default-home-reboot]
+    paths: [.github/workflows/cajuz-tv-alpha23-default-home-reboot.yml]
+permissions:
+  contents: read
+jobs:
+  default-home:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0ec17c989806c155e4b6912ab3faff4e14c2c046
+          path: new
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: eb943afe0b713b2b947c096ee1e7ff0ee0430a40
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Assemble debug from exact alpha23 source
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          "$sdk" 'platforms;android-35' 'build-tools;35.0.0'
+          (cd new && python3 tools/prepare-launcher.py ../upstream && gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace)
+      - name: Boot isolated Android TV using the proven upgrade recipe
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          avdmanager="$(dirname "$sdk")/avdmanager"
+          images='system-images;android-31;android-tv;x86'
+          echo "Selected emulator image: $images"
+          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
+          "$sdk" 'emulator' 'platform-tools' "$images"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-home-reboot-evidence"
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -skin 1280x720 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for i in {1..100}; do
+            if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
+               [[ "$(timeout 10 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] &&
+               timeout 15 "$adb" -s emulator-5554 shell pm list features > "$RUNNER_TEMP/atv-features" 2>/dev/null &&
+               grep -qx 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"; then
+              echo 'Android TV ready: ADB online, boot complete, Leanback present.'
+              exit 0
+            fi
+            sleep 3
+          done
+          "$adb" devices -l || true
+          tail -35 "$RUNNER_TEMP/emulator.log"
+          exit 1
+      - name: Check OS launch after reboot and playback only after OK
+        run: |
+          set -euo pipefail
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          /usr/bin/python3 -c 'import PIL' || (sudo apt-get update && sudo apt-get install -y python3-pil)
+          cat > "$RUNNER_TEMP/check-home-reboot.sh" <<'SCENARIO'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          : "${GITHUB_ACTIONS:?Dedicated CI emulator only}"
+          out="${1:?artifact directory}"
+          mkdir -p "$out"
+          adb="$ANDROID_HOME/platform-tools/adb"
+          pkg=br.com.cajuz.tv
+          home="$pkg/.HomeActivity"
+          dev() { timeout --kill-after=3 24 "$adb" -s emulator-5554 "$@"; }
+          resolve_home() { dev shell cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME; }
+          pref() { dev shell run-as "$pkg" cat "$1"; }
+          put() { dev shell -T "run-as $pkg tee $1 >/dev/null"; }
+          boot_count() { dev shell settings get global boot_count | tr -d '\r'; }
+          capture() {
+            dev shell rm -f /data/local/tmp/cajuz-reboot-ui.xml
+            dev shell uiautomator dump /data/local/tmp/cajuz-reboot-ui.xml >/dev/null
+            dev exec-out cat /data/local/tmp/cajuz-reboot-ui.xml > "$out/$1.xml"
+            dev exec-out screencap -p > "$out/$1.png"
+          }
+          
+          dev shell pm list features | grep -qx 'feature:android.software.leanback'
+          [[ "$(dev shell getprop ro.build.version.sdk | tr -d '\r')" == 31 ]]
+          dev install --no-streaming new/app/build/outputs/apk/debug/app-debug.apk > "$out/install.txt"
+          dev shell wm density 240
+          dev shell input keyevent KEYCODE_WAKEUP
+          dev shell run-as "$pkg" mkdir -p files shared_prefs
+          cat <<'DATA' | put files/library.json
+          {"sources":[{"id":"fixture","name":"Lista sintética Cajuz","url":"","epg":"","enabled":true,"channels":[{"id":"fixture-a.br","name":"Cajuz Fixture A","group":"Fixtures","logo":"","url":"http://10.0.2.2:18947/a/index.m3u8","country":"BR"},{"id":"fixture-b.br","name":"Cajuz Fixture B","group":"Fixtures","logo":"","url":"http://10.0.2.2:18947/b/index.m3u8","country":"BR"}]}],"hidden":[],"favorites":["channel:BR:fixture-a.br"],"hiddenGroups":[],"hiddenCountries":[],"shownChannels":[]}
+          DATA
+          printf '%s\n' '<map><boolean name="seeded" value="true"/><boolean name="ramysSeeded" value="true"/></map>' | put shared_prefs/cajuz_defaults.xml
+          printf '%s\n' '<map><string name="startup">idle</string></map>' | put shared_prefs/cajuz_options.xml
+          printf '%s\n' '<map><string name="last_channel">fixture|fixture-b.br</string><string name="last_identity">channel:BR:fixture-b.br</string></map>' | put shared_prefs/cajuz_playback.xml
+          pref files/library.json > "$out/before-library.json"
+          pref shared_prefs/cajuz_options.xml > "$out/before-options.xml"
+          pref shared_prefs/cajuz_playback.xml > "$out/before-playback.xml"
+          
+          media="$RUNNER_TEMP/boot-media"
+          for ch in a b; do
+            mkdir -p "$media/$ch"
+            color=red; [[ "$ch" != b ]] || color=blue
+            ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i "color=c=$color:s=640x360:r=25" -t 35 -c:v libx264 -pix_fmt yuv420p -g 50 -sc_threshold 0 -f hls -hls_time 2 -hls_list_size 0 -hls_playlist_type vod -hls_segment_filename "$media/$ch/frame-%03d.ts" "$media/$ch/index.m3u8"
+          done
+          printf 'ok\n' > "$media/canary"
+          python3 -u -m http.server 18947 --bind 127.0.0.1 --directory "$media" > "$out/media.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..12}; do curl -fSs http://127.0.0.1:18947/canary && break; sleep .3; done
+          grep -F 'GET /canary' "$out/media.log"
+          
+          # Select HOME only on this disposable emulator. Do not disable the vendor launcher or use overlays.
+          dev shell cmd package set-home-activity --user 0 "$home" | tee "$out/select-home.txt"
+          role_ok=0
+          for i in {1..12}; do
+            if resolve_home > "$out/resolve-before.txt" && grep -Fq "$home" "$out/resolve-before.txt"; then role_ok=1; break; fi
+            sleep 1
+          done
+          [[ "$role_ok" == 1 ]]
+          before="$(boot_count)"
+          [[ "$before" =~ ^[0-9]+$ ]]
+          dev reboot
+          ready=0
+          for i in {1..105}; do
+            if [[ "$(dev get-state 2>/dev/null || true)" == device ]] &&
+               [[ "$(dev shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then
+              after="$(boot_count 2>/dev/null || true)"
+              if [[ "$after" =~ ^[0-9]+$ ]] && (( after > before )); then ready=1; break; fi
+            fi
+            sleep 2
+          done
+          [[ "$ready" == 1 ]]
+          echo "Android boot_count: $before -> $after" | tee "$out/boot-count.txt"
+          resolve_home > "$out/resolve-after.txt"
+          grep -F "$home" "$out/resolve-after.txt"
+          # No am start and no Home key after reboot. Only the OS can open Home here.
+          visible=0
+          for i in {1..25}; do
+            dev shell dumpsys activity activities > "$out/activity-after-reboot.txt"
+            dev shell dumpsys window > "$out/window-after-reboot.txt"
+            if grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$out/activity-after-reboot.txt" | grep -Fq "$home" &&
+               grep -F 'mCurrentFocus' "$out/window-after-reboot.txt" | grep -Fq "$home" &&
+               capture boot-home &&
+               grep -Fq 'Apps fixados' "$out/boot-home.xml" && grep -Fq 'Cajuz Fixture B' "$out/boot-home.xml"; then
+              visible=1; break
+            fi
+            sleep 1
+          done
+          [[ "$visible" == 1 ]]
+          ! grep -Fq 'content-desc="Recentes"' "$out/boot-home.xml"
+          pref files/library.json > "$out/after-library.json"
+          pref shared_prefs/cajuz_options.xml > "$out/after-options.xml"
+          pref shared_prefs/cajuz_playback.xml > "$out/after-playback.xml"
+          for f in library.json options.xml playback.xml; do cmp "$out/before-$f" "$out/after-$f"; done
+          sleep 6
+          ! grep -Eq 'GET /(a|b)/' "$out/media.log"
+          echo 'PASS system opened the selected Cajuz Home after reboot and Manual sent no media requests.'
+          dev shell input keyevent KEYCODE_DPAD_CENTER
+          success=0
+          for i in {1..23}; do
+            dev exec-out screencap -p > "$out/one-ok.png"
+            if grep -Eq 'GET /b/index\.m3u8 HTTP/.*" 200 ' "$out/media.log" &&
+               grep -Eq 'GET /b/frame-[0-9]+\.ts HTTP/.*" 200 ' "$out/media.log" &&
+               /usr/bin/python3 - "$out/one-ok.png" <<'PY_FRAME'
+          from PIL import Image
+          from sys import argv
+          im=Image.open(argv[1]).convert('RGB')
+          n=0
+          for x in range(2,8):
+           for y in range(2,8):
+            r,g,b=im.getpixel((im.width*x//10,im.height*y//10))
+            n += b>160 and b-max(r,g)>90
+          assert n>=30, n
+          PY_FRAME
+            then success=1; break; fi
+            sleep 1
+          done
+          [[ "$success" == 1 ]]
+          ! grep -Eq 'GET /a/' "$out/media.log"
+          dev logcat -d -b crash > "$out/crash.txt"
+          ! grep -Fq 'Process: br.com.cajuz.tv' "$out/crash.txt"
+          echo 'PASS one OK decoded the saved channel B fullscreen without requesting favorite A.'
+          SCENARIO
+          bash "$RUNNER_TEMP/check-home-reboot.sh" "$RUNNER_TEMP/cajuz-home-reboot-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cajuz-tv-alpha23-default-home-reboot-evidence
+          path: |
+            ${{ runner.temp }}/cajuz-home-reboot-evidence/
+            ${{ runner.temp }}/emulator.log
