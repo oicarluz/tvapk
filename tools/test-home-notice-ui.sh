@@ -43,7 +43,15 @@ PY
 }
 capture_state(){
   local tag="$1"
-  if ! get files/home-state.json > "$out/$tag.state" 2>/dev/null;then echo '{"mode":"original"}' > "$out/$tag.state";fi
+  # exec-out can return success for a remote missing-file error; check presence with shell-v2.
+  if dev shell run-as "$pkg" test -f files/home-state.json; then
+    echo present > "$out/$tag.state-origin"
+    get files/home-state.json > "$out/$tag.state"
+  else
+    echo absent-default-original > "$out/$tag.state-origin"
+    echo '{"mode":"original"}' > "$out/$tag.state"
+  fi
+  python3 -m json.tool "$out/$tag.state" >/dev/null
   resolve > "$out/$tag.resolve"
   dev shell dumpsys role | grep -F -A5 android.app.role.HOME > "$out/$tag.role" || true
   dev shell pm list packages -d > "$out/$tag.disabled"
@@ -131,6 +139,8 @@ tap_matching restore-menu "Restaurar launcher original / recuperação anterior"
 tap_matching restore-path "Restaurar via ADB"
 tap_matching restore-confirm "Restaurar"
 wait_notice restored "O Android aponta a Home para o launcher original" no
+setting > "$out/restored-settings-launch"
+screen restored-settings
 cmp "$out/before.resolve" "$out/restored.resolve"
 ! grep -Fxq "package:${stock%%/*}" "$out/restored.disabled"
 for f in library.json cajuz_options.xml cajuz_playback.xml;do path="shared_prefs/$f";[[ "$f" != library.json ]] || path="files/$f";get "$path" > "$out/after-$f";cmp "$out/before-$f" "$out/after-$f";done
