@@ -128,8 +128,7 @@ final class CajuzHome extends LinearLayout implements Recs.Listener {
             ArrayList<MainActivity.Channel> list=new ArrayList<>(), fav=new ArrayList<>(), numbered=new ArrayList<>();
             Map<String,String> sourceLabels=new HashMap<>();
             try{
-                android.util.AtomicFile f=new android.util.AtomicFile(new java.io.File(activity.getFilesDir(),"library.json"));
-                org.json.JSONObject root=new org.json.JSONObject(new String(f.readFully(),java.nio.charset.StandardCharsets.UTF_8));
+                org.json.JSONObject root=BackupStore.getLibrary(activity);
                 Set<String> hidden=Visibility.readSet(root,"hidden"),groups=Visibility.readSet(root,"hiddenGroups"),countries=Visibility.readSet(root,"hiddenCountries"),favorites=Visibility.readSet(root,"favorites"),shown=Visibility.readSet(root,"shownChannels");
                 org.json.JSONArray sources=root.optJSONArray("sources");
                 if(keepCurrent&&sources==null)return;
