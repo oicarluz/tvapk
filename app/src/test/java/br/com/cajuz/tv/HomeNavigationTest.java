@@ -104,4 +104,48 @@ public class HomeNavigationTest {
         nav.vertical(-1);
         assertEquals("hero",nav.getRow());
     }
+    @Test public void railOpensOnlyFromLeftEdgeAndReturnsToSameApp(){
+        HomeNavigation nav=create();
+        nav.setGeometry(HomeLayout.calculate(1280,720,true));
+        nav.restore("apps","app:5");
+        nav.horizontal(-1);
+        assertEquals("app:4",nav.getItem());
+        assertFalse(nav.isRailOpen());
+        nav.horizontal(-1);
+        assertTrue(nav.isRailOpen());
+        assertEquals("search",nav.getItem());
+        nav.vertical(1);
+        assertEquals("profile",nav.getItem());
+        nav.horizontal(1);
+        assertFalse(nav.isRailOpen());
+        assertEquals("apps",nav.getRow());
+        assertEquals("app:4",nav.getItem());
+    }
+    @Test public void railBackCanRestorePlayerAndFallsBackIfAppDisappears(){
+        HomeNavigation nav=create();
+        nav.setGeometry(HomeLayout.calculate(1280,720,true));
+        nav.horizontal(-1);
+        assertTrue(nav.closeRail());
+        assertEquals("player",nav.getItem());
+        nav.restore("apps","app:8");
+        nav.horizontal(-1);
+        nav.sync(rows(60,7));
+        assertTrue(nav.closeRail());
+        assertEquals("player",nav.getItem());
+    }
+    @Test public void upDoesNotFocusTheHiddenRailAndChannelsStillReturnToExactApp(){
+        HomeNavigation nav=create();
+        nav.setGeometry(HomeLayout.calculate(1280,720,true));
+        nav.vertical(-1);
+        assertEquals("player",nav.getItem());
+        nav.restore("favorites","fav:0");
+        nav.vertical(-1);
+        assertEquals("fav:0",nav.getItem());
+        nav.restore("apps","Twitch");
+        nav.horizontal(1);
+        assertEquals("favorites",nav.getRow());
+        nav.horizontal(-1);
+        assertEquals("Twitch",nav.getItem());
+        assertFalse(nav.isRailOpen());
+    }
 }

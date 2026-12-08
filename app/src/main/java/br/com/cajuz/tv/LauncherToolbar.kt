@@ -57,20 +57,38 @@ import java.util.concurrent.Executors
         }
     }
 }
-@Composable internal fun LauncherToolbar(activity:Activity,entries:List<HomeTile>,currentRow:String,currentItem:String,modifier:Modifier=Modifier,sleepText:String="",activate:(String,String,Boolean)->Unit){
+@Composable internal fun HomeClock(sleepText:String){
+    val p=LocalGlass.current
     var clock by remember{mutableStateOf(Ui.time(System.currentTimeMillis()))}
     LaunchedEffect(Unit){while(true){clock=Ui.time(System.currentTimeMillis());delay(15000)}}
-    Row(modifier.fillMaxWidth().height(TvTokens.headerHeight),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-        Label(clock,size=28.sp,weight=FontWeight.SemiBold)
-        if(sleepText.isNotEmpty()){
-            Text(sleepText,Modifier.widthIn(max=164.dp),color=LocalGlass.current.secondary,
-                fontSize=18.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-        }
-        Box(Modifier.weight(1f),contentAlignment=Alignment.CenterEnd){
-            if(currentRow=="header")entries.firstOrNull{it.id==currentItem}?.let{
-                Text(it.title,color=LocalGlass.current.secondary,fontSize=20.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+    Row(Modifier.fillMaxWidth().height(HomeLayout.FOOTER.dp),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(10.dp)){
+        Label(clock,size=18.sp,color=p.secondary,weight=FontWeight.Medium)
+        if(sleepText.isNotEmpty())Label(sleepText,Modifier.widthIn(max=160.dp),size=16.sp,color=p.secondary)
+    }
+}
+
+@Composable internal fun BoxScope.LauncherRailHint(openRail:()->Unit){
+    val p=LocalGlass.current
+    Box(Modifier.align(Alignment.CenterStart).zIndex(7f).padding(start=5.dp).size(width=27.dp,height=48.dp)
+        .homeTile("Atalhos",false,activate=openRail),contentAlignment=Alignment.Center){
+        Label("‹",size=23.sp,color=p.secondary)
+    }
+}
+
+@Composable internal fun BoxScope.LauncherRail(
+    activity:Activity,entries:List<HomeTile>,item:String,activate:(String,String,Boolean)->Unit
+){
+    val p=LocalGlass.current
+    Column(Modifier.align(Alignment.CenterStart).zIndex(8f).padding(start=12.dp)
+        .clip(RoundedCornerShape(20.dp)).background(p.base).border(1.dp,p.edge,RoundedCornerShape(20.dp)).padding(8.dp),
+        verticalArrangement=Arrangement.spacedBy(5.dp)){
+        for(tile in entries){
+            val selected=item==tile.id
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                HeaderIcon(activity,tile,selected,activate)
+                if(selected)Label(tile.title,Modifier.widthIn(max=180.dp).padding(end=6.dp),size=18.sp,lines=1)
             }
         }
-        for(tile in entries)HeaderIcon(activity,tile,currentRow=="header"&&currentItem==tile.id,activate)
     }
 }

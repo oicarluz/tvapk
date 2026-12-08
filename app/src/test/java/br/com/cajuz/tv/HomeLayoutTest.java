@@ -26,4 +26,14 @@ public class HomeLayoutTest {
         }
         assertEquals(12,HomeLayout.MAX_PINNED);
     }
+    @Test public void clockFitsBelowTwelveAppsAndRightPanelGetsMoreSpace(){
+        for(float w:new float[]{960,1280,1920}){
+            HomeLayout.Geometry standard=HomeLayout.calculate(w,720);
+            HomeLayout.Geometry rail=HomeLayout.calculate(w,720,true);
+            assertTrue(rail.total()<=rail.height+.01f);
+            assertTrue(rail.bodyH>standard.bodyH);
+            assertEquals(16f/9f,rail.heroW/rail.heroH,.001f);
+            assertTrue(rail.visibleFavoriteRows>=standard.visibleFavoriteRows);
+        }
+    }
 }

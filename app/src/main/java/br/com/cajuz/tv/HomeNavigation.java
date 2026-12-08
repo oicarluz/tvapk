@@ -11,6 +11,7 @@ public final class HomeNavigation {
     private HomeLayout.Geometry geometry=HomeLayout.calculate(1280,720);
     private int top;
     private Crossing crossing;
+    private Target railOrigin;
 
     private static final class Target {
         final String row,item;
@@ -52,7 +53,7 @@ public final class HomeNavigation {
                 last.put(key,items.get(Math.max(0,Math.min(items.size()-1,index))));
             }
         }
-        if(!rows.containsKey(row))row="hero";
+        if(!rows.containsKey(row)){row="hero";railOrigin=null;}
         if(crossing!=null&&(!contains(crossing.source)||!contains(crossing.dest)))crossing=null;
         normalizeViewport();
     }
@@ -90,7 +91,7 @@ public final class HomeNavigation {
     private void move(Target t){
         if(t!=null&&!current(t)){crossing=null;focus(t);}
     }
-    public void go(String next){crossing=null;Target t=remembered(next);if(t!=null)focus(t);}
+    public void go(String next){crossing=null;railOrigin=null;Target t=remembered(next);if(t!=null)focus(t);}
     public void restore(String row,String item){restoreExact(row,item);}
     public boolean restoreExact(String row,String item){
         if(row==null||item==null)return false;
@@ -101,12 +102,36 @@ public final class HomeNavigation {
         return true;
     }
     public void clearCrossing(){crossing=null;}
+    public boolean isRailOpen(){return geometry.sideRail&&row.equals("header")&&railOrigin!=null;}
+    void openRail(){
+        if(!geometry.sideRail||isRailOpen())return;
+        Target first=target("header",0);
+        if(first==null)return;
+        railOrigin=here();
+        crossing=null;
+        focus(first);
+    }
+    boolean closeRail(){
+        if(!isRailOpen())return false;
+        Target origin=railOrigin;
+        railOrigin=null;
+        crossing=null;
+        Target next=contains(origin)?origin:remembered("hero");
+        if(next!=null)focus(next);
+        return true;
+    }
 
     public void vertical(int delta){
         if(delta!=1&&delta!=-1)return;
         switch(row){
-            case "header":if(delta>0)move(remembered("hero"));return;
-            case "hero":move(remembered(delta<0?"header":items("app-tools").isEmpty()?"apps":"app-tools"));return;
+            case "header":
+                if(isRailOpen())move(target("header",index(row)+delta));
+                else if(delta>0)move(remembered("hero"));
+                return;
+            case "hero":
+                if(geometry.sideRail&&delta<0)return;
+                move(remembered(delta<0?"header":items("app-tools").isEmpty()?"apps":"app-tools"));
+                return;
             case "app-tools":move(remembered(delta<0?"hero":"apps"));return;
             case "apps":
                 if(delta<0&&index(row)<HomeLayout.APP_COLS){
@@ -114,7 +139,9 @@ public final class HomeNavigation {
                 }else move(gridVertical(HomeLayout.APP_COLS,delta));
                 return;
             case "favorites":
-                if(delta<0&&index(row)<HomeLayout.FAVORITE_COLS)move(remembered("header"));
+                if(delta<0&&index(row)<HomeLayout.FAVORITE_COLS){
+                    if(!geometry.sideRail)move(remembered("header"));
+                }
                 else move(gridVertical(HomeLayout.FAVORITE_COLS,delta));
                 return;
             default:return;
@@ -137,15 +164,23 @@ public final class HomeNavigation {
             return;
         }
         switch(row){
-            case "header":move(target(row,index+delta));return;
-            case "hero":if(delta>0)cross(closestFavorite(geometry.heroCenter()),delta);return;
+            case "header":
+                if(isRailOpen()){
+                    if(delta>0)closeRail();
+                }else move(target(row,index+delta));
+                return;
+            case "hero":
+                if(delta>0)cross(closestFavorite(geometry.heroCenter()),delta);
+                else openRail();
+                return;
             case "app-tools":
-                if(delta>0&&index==items(row).size()-1)cross(closestFavorite(geometry.toolsCenter()),delta);
+                if(delta<0&&index==0&&geometry.sideRail)openRail();
+                else if(delta>0&&index==items(row).size()-1)cross(closestFavorite(geometry.toolsCenter()),delta);
                 else move(target(row,index+delta));
                 return;
             case "apps":
                 int column=index%HomeLayout.APP_COLS;
-                if(delta<0&&column==0)return;
+                if(delta<0&&column==0){openRail();return;}
                 if(delta>0&&(column==HomeLayout.APP_COLS-1||index==items(row).size()-1))
                     cross(closestFavorite(geometry.appCenter(index/HomeLayout.APP_COLS)),delta);
                 else move(target(row,index+delta));

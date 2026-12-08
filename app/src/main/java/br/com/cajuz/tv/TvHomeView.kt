@@ -365,6 +365,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                 if(digits.isNotEmpty()){clearNumber();return true}
                 cancelNumberFeedback()
                 if(controls>=0){hideControls();return true}
+                if(navigation.closeRail()){navRevision++;return true}
                 if(playback.full)leavePlayer() else if(!searchOpen)resetNavigation()
             }
             return true
@@ -408,6 +409,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                     }
                     val tile=tiles(pressedRow).firstOrNull{it.id==pressedItem}
                     if(tile!=null){
+                        if(pressedRow=="header"&&navigation.closeRail())navRevision++
                         navigation.clearCrossing()
                         if(e.eventTime-pressedAt>=RemoteNavigationPolicy.LONG_OK_MS&&tile.longClick!=null)tile.longClick.invoke()else tile.click.invoke()
                     }
@@ -904,6 +906,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         syncNavigation()
         val tile=tiles(row).firstOrNull{it.id==id}?:return
         if(!navigation.restoreExact(row,id))return
+        if(row=="header")navigation.closeRail()
         clearNumber()
         pressedKey=0
         navRevision++
@@ -1057,6 +1060,6 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         val headerTiles=remember(nativeTop){tiles("header")}
         HomeScreen(activity,light,playback,startCard,currentRow,currentItem,favoriteTiles,pinnedTiles,appTools,headerTiles,
             favoriteTopRow,appRevision,digits,numberFeedback,controls,::channelNumber,{url,mod->RemoteImage(url,mod)},::appBanner,
-            ::geometryChanged,::activateHomeTile,overlay,sleepText)
+            ::geometryChanged,::activateHomeTile,{syncNavigation();navigation.openRail();navRevision++},overlay,sleepText)
     }
 }
