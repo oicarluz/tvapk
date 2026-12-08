@@ -90,29 +90,29 @@ jobs:
           mkdir -p handoff
           cat > "$RUNNER_TEMP/recipient.pem" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          MIIEMTCCApmgAwIBAgIUYAK37NJOoCyMEdjAHEsqDYl/ckgwDQYJKoZIhvcNAQEL
-          BQAwKDEmMCQGA1UEAwwdQ2FqdXogVFYgYWxwaGEyNSBDSSB0cmFuc3BvcnQwHhcN
-          MjYxMjA4MTIwMTA2WhcNMjYxMjEwMTIwMTA2WjAoMSYwJAYDVQQDDB1DYWp1eiBU
-          ViBhbHBoYTI1IENJIHRyYW5zcG9ydDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCC
-          AYoCggGBAKjZ+8PsbGs+6i26etespmmGx84h416MQrlSMoVsni+gIvJxOiHygFez
-          QL/uWf71oHmHNhJ6LuPSyHar1IE20SGsphhXke7wNm+rVtj1W/oOfiwn1nMA7zW+
-          r39foNiRxHe/Ajm6Wzp8L+yiTxsOukVekd23xS9q2zAa60IPzlB9Qv5/wbuc52bz
-          tLCHkLKeJOYn3ky0tD2NvIkpNZ6MP5q+giAgcyvIkVf9Fzmzq9v1viPKcakEpJo+
-          FokyMPNELnUZ1eo7RYe71hrYDUPbEnkkC1FvMc+G22HkUeqp2g2MJSuwSIvR3U4X
-          aRKzy5xPiCKJ9jSmOsBgLjJjOM4m6LilfIokIatiNW8g0YoDf+Xkpa3VfMZqx7Vd
-          LZQs2zBzlJuyw6rLkcIorJ3k41RcHBJfRKUBNXvCkoLu7GD9T+PvpCCbI42nQe1I
-          SpiEIoHxT5Adkx45+s/0ypFnkqIcktqItinDq14WTn7pOzttFWLmw7G/r6/7em3R
-          4dNq0LENCQIDAQABo1MwUTAdBgNVHQ4EFgQUTb8fvWnegHcYGGnRLTa7wHmxjwww
-          HwYDVR0jBBgwFoAUTb8fvWnegHcYGGnRLTa7wHmxjwwwDwYDVR0TAQH/BAUwAwEB
-          /zANBgkqhkiG9w0BAQsFAAOCAYEATwQQ1pbHFibVbMItGzuBPEgCRN91rvTtX5+n
-          IKoIuDfzds+uHb91zEUA1uxabWBryqSztxDLmy5K4YIrBdzrUSGX+pphrn+jvx/d
-          D4pCxipaAEIFtVusve2GIbrLHr6KeaUjp+hHg261mo+fVtzShWzuzF3ie9OI5ykF
-          PMrsQ66wPv4sstMhcTu37C4jnI2duuBkeRlnNQtYBP1q6INSNbOGE7GEcZlsCXv9
-          j684z5lwJEvPXC0TYLPIjQvsIDeopEJH55D7w7C0aL0os4OzJLWBT1G+IOlHjjCL
-          /qXrLROeSO4eOEEnYgfstyESWs7RnVxlJWCVHFJcEeswSJvpJQA2F6zHQsS6JHku
-          0/zEaglM9riGdF18jO96M46nzhYKBBNbY2z/JVCERU2FNCRzsih8wWDD9hgN5oZg
-          gBpQY+a9WT4QpjZ7DS2PJbCvDuWQ33MWQGIKJWQBDq7d9+GITJLPhBOV43Spmxel
-          v6QvTK4Mgpd22tPzliNiF0YXEXTk
+          MIIEOzCCAqOgAwIBAgIUF9Gu3Vf8joorJXHmx7tEigiXhG0wDQYJKoZIhvcNAQEL
+          BQAwLTErMCkGA1UEAwwiQ2FqdXogVFYgYWxwaGEyNiB0cmFuc2llbnQgaGFuZG9m
+          ZjAeFw0yNjEyMDgxODE1MTlaFw0yNjEyMTUxODE1MTlaMC0xKzApBgNVBAMMIkNh
+          anV6IFRWIGFscGhhMjYgdHJhbnNpZW50IGhhbmRvZmYwggGiMA0GCSqGSIb3DQEB
+          AQUAA4IBjwAwggGKAoIBgQCoePDx4KwZfHyjT/UTtE25G1FOJe2TTEHDVo5CCNJi
+          lQNf1Ly8LeAT8fbZxXnbPKd3gCuSEYNF1k2W6t2BR4MLlYrb8TA7XcPaAPb7bnd3
+          yWobzFvVLznCoffPz6C8o2EsFSso9+iijAZfV7qs+logJZsW96mabCBi/RGVHKeQ
+          x9RU9X4rgkeK3y2oUFFbdAr8QM7NNDwqkyoWVJeJQJEonCRzd2nhTo4bk/0P1KWt
+          qBuRLanv/0Ky/e58//OwZmbnLVtEW0jte78UF/oMrbwDFrs1fp0bUtiTy4G08+4k
+          0hytX3xAaVyeFw+82dAa5/kCzZBBXk0+d2z9oRoz/Mu93TQ07wDinpNloqW2loqw
+          DE+JdBUdBQjH7ngni0r5Gr/bSY+PI6HCiNA5x658Es5jsfs4lXn0w437g2+Gzlgh
+          EtuGFonXP5aV7mVPBk7O/16ARz8fggpfPZF3nwjNAxb67aXh6+ipN4rZxiqF0d/R
+          CTjVGQlvABbThDMaznnlsEUCAwEAAaNTMFEwHQYDVR0OBBYEFJzVsnMjcnanSXhA
+          mJya6Jh+6QxKMB8GA1UdIwQYMBaAFJzVsnMjcnanSXhAmJya6Jh+6QxKMA8GA1Ud
+          EwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAGP8uGUfJdsU4f2iDwBgSCrH
+          tkvckCKycshaIne2aT7+WLRTOPU1ECHMgRFXZAnV3ZgUA6OFwdSCIHfN7mY9udBG
+          rBuw7Zi3nGBJgHJIUtr96sTrqnkG0owzh+9b8OvByNiET9xSeKdHKd6d/Zm0saRz
+          KHZJ/iN+uPWfeV6TSWTrmLzaM022qrvp7oIU2Rdcjfkq8DLHP2cd6MfhB8MF5Exm
+          CIJnjgvmpydMb9tZcChzgzZD9cMvAUg7bsyvTNQFsfZFeZWO3Paf77pHAlmaTadO
+          Emu8fkEySLeQJG60btRMG5xUeC4u/x58a7qdDXqbHhB3eHUa+SyS0JvZDWYjvVWL
+          7HIlkBHR78NrTgRdrK2SauDc5eVPCEZ0uVefdV5lxL8rLuSdqfL3DliRKv8buN6m
+          l33m9LMIJDcwnEEjjpuFD/hWTL+6cDVnx1PVKoPPTnq/kzwOwlGU0Ux+hsX88uHm
+          giA8vtwxh8vpdgsplB+Tv51g525rtWq4t6L8GNdwPQ==
           -----END CERTIFICATE-----
           CERT
           bt="$ANDROID_HOME/build-tools/35.0.0"
