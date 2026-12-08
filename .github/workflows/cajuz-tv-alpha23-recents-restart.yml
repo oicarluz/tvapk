@@ -119,7 +119,7 @@ jobs:
           resumed() {
             for i in {1..12}; do
               dev shell dumpsys activity activities > "$dir/activities.txt"
-              if grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$dir/activities.txt" | grep -Fq "$1"; then return 0; fi
+              if grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$dir/activities.txt" | grep -Fq "$1"; then echo "Resumed: $1" | tee -a "$dir/path.txt"; return 0; fi
               sleep 1
             done
             echo "Activity not resumed: $1" >&2
@@ -129,7 +129,7 @@ jobs:
           expect_focus() {
             local label="$1" frame="$2"
             capture "$frame"
-            python3 - "$dir/$frame.xml" "$dir/$frame.png" "$label" <<'PY_FOCUS'
+            /usr/bin/python3 - "$dir/$frame.xml" "$dir/$frame.png" "$label" <<'PY_FOCUS'
           import re,sys
           from xml.etree import ElementTree as E
           from PIL import Image
@@ -142,9 +142,21 @@ jobs:
               sys.exit(0)
           im=Image.open(sys.argv[2]).convert('RGB')
           x1,y1,x2,y2=map(int,re.findall(r"\d+",node.attrib["bounds"]))
-          xs=range(x1+(x2-x1)//4,x2-(x2-x1)//4)
-          ys={y for y in (*range(y1-5,y1+7),*range(y2-6,y2+5)) if 0<=y<im.height}
-          assert xs and any(sum(min(im.getpixel((x,y)))>=230 for x in xs)/len(xs)>.72 for y in ys), label
+          # Pinned cards scale 1.06x when focused: the palette's outline
+          # appears just outside the layout's upper bound, never in the page fill.
+          # Utilities do not scale: sample their inside left edge, at mid-height.
+          light=sum(im.getpixel((1200, 680)))>384
+          def outline(x,y):
+              r,g,b=im.getpixel((x,y))
+              return max(r,g,b)<=35 and max(r,g,b)-min(r,g,b)<=5 if light else min(r,g,b)>=245
+          if label == 'Todos os apps':
+              ys=range((y1+y2)//2-3,(y1+y2)//2+4)
+              ok=any(sum(outline(x,y) for y in ys)>=6 for x in range(x1,x1+4))
+          else:
+              assert label.startswith('00 Cajuz Fixture '), (label,'no selected semantics')
+              xs=range(x1+(x2-x1)//4,x2-(x2-x1)//4)
+              ok=any(sum(outline(x,y) for x in xs)/len(xs)>.8 for y in range(y1-3,y1))
+          assert ok, (label,'no selected semantics or palette focus outline')
           PY_FOCUS
           }
           go_pinned() {
@@ -238,6 +250,7 @@ jobs:
           done
           order restored-recents b a
           check_recent b a after
+          expect_focus '00 Cajuz Fixture B' restored-b-focus
           # No D-pad movement between Back and OK. If focus were restored by the old index, OK would open A.
           key KEYCODE_DPAD_CENTER
           resumed 'br.com.cajuz.fixture.b/'
@@ -279,7 +292,8 @@ jobs:
           exit 1
       - name: Check Recentes history and return after a cold start
         run: |
-          python3 -c 'import PIL' || (sudo apt-get update && sudo apt-get install -y python3-pil)
+          /usr/bin/python3 -c 'import PIL' || (sudo apt-get update && sudo apt-get install -y python3-pil)
+          /usr/bin/python3 -c 'import PIL'
           bash "$RUNNER_TEMP/check-recents-restart.sh" "$RUNNER_TEMP/cajuz-recents-evidence"
       - uses: actions/upload-artifact@v4
         if: always()
