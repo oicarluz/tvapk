@@ -1,0 +1,242 @@
+name: Cajuz TV compact playlist upgrade and release
+on:
+  push:
+    branches: [sage/tv-playlist-trim]
+    paths: [app/**, tools/**, .github/workflows/cajuz-tv-playlist-trim.yml]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: cajuz
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: eb943afe0b713b2b947c096ee1e7ff0ee0430a40
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build generated launcher and run JVM tests including bidirectional LAN exchange
+        working-directory: cajuz
+        run: |
+          set -euo pipefail
+          python3 tools/prepare-launcher.py ../upstream
+          gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+      - name: Boot isolated Android TV using the proven upgrade recipe
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          avdmanager="$(dirname "$sdk")/avdmanager"
+          images='system-images;android-36;android-tv;x86_64'
+          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
+          "$sdk" 'emulator' 'platform-tools' "$images"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-recents-evidence"
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for i in {1..100}; do
+            if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
+               [[ "$(timeout 10 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] &&
+               timeout 15 "$adb" -s emulator-5554 shell pm list features > "$RUNNER_TEMP/atv-features" 2>/dev/null &&
+               grep -qx 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"; then
+              echo 'Android TV ready: ADB online, boot complete, Leanback present.'
+              exit 0
+            fi
+            sleep 3
+          done
+          "$adb" devices -l || true
+          tail -35 "$RUNNER_TEMP/emulator.log"
+          exit 1
+      - name: Verify Android service discovery and offline reconnection
+        run: |
+          set -euo pipefail
+          adb="$ANDROID_HOME/platform-tools/adb"
+          dev() { timeout --kill-after=5s 150 "$adb" -s emulator-5554 "$@"; }
+          dev install cajuz/app/build/outputs/apk/debug/app-debug.apk
+          dev install cajuz/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          test_runner="$(dev shell pm list instrumentation | grep 'FavoriteSyncLanProof' | sed -n 's/^instrumentation:\([^ ]*\).*/\1/p' | tr -d '\r')"
+          test -n "$test_runner"
+          dev shell am instrument -w -r "$test_runner" | tee "$RUNNER_TEMP/favorites-nsd.txt"
+          grep -Fq CAJUZ_NSD_SYNC_PASS "$RUNNER_TEMP/favorites-nsd.txt"
+          grep -Fq CAJUZ_PLAYLIST_TRIM_PASS "$RUNNER_TEMP/favorites-nsd.txt"
+      - name: Boot a clean Android TV 12 device for the Settings UI
+        run: |
+          set -euo pipefail
+          timeout 20 "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 emu kill
+          sleep 3
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          avdmanager="$(dirname "$sdk")/avdmanager"
+          images='system-images;android-31;android-tv;x86'
+          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
+          "$sdk" 'emulator' 'platform-tools' "$images"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-recents-evidence"
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_ui31 --package "$images" --force
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_ui31 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator-ui31.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for i in {1..100}; do
+            if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
+               [[ "$(timeout 10 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] &&
+               timeout 15 "$adb" -s emulator-5554 shell pm list features > "$RUNNER_TEMP/atv-features" 2>/dev/null &&
+               grep -qx 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"; then
+              echo 'Android TV ready: ADB online, boot complete, Leanback present.'
+              exit 0
+            fi
+            sleep 3
+          done
+          "$adb" devices -l || true
+          tail -35 "$RUNNER_TEMP/emulator-ui31.log"
+          exit 1
+      - name: Navigate to favorites pairing with the TV remote
+        if: always()
+        run: |
+          set -euo pipefail
+          adb="$ANDROID_HOME/platform-tools/adb"
+          dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
+          trap 'dev shell dumpsys activity activities > "$RUNNER_TEMP/favorites-activities.txt" || true; dev logcat -d -b crash > "$RUNNER_TEMP/favorites-crashes.txt" || true; dev exec-out screencap -p > "$RUNNER_TEMP/favorites-settings-screen.png" || true; dev shell dumpsys window windows > "$RUNNER_TEMP/favorites-windows.txt" || true' EXIT
+          dev install cajuz/app/build/outputs/apk/debug/app-debug.apk
+          # Use the TV image’s original display profile: forcing mdpi crashes its SystemUI volume resources.
+          dev shell wm size
+          dev shell wm density
+          for animation in window_animation_scale transition_animation_scale animator_duration_scale; do
+            dev shell settings put global "$animation" 0
+          done
+          dev logcat -c
+          dev shell am start -W -n br.com.cajuz.tv/.SettingsActivity --ez br.com.cajuz.tv.SETTINGS true
+          find_label() {
+            python3 - "$1" "$2" <<'PY'
+          import re,sys,xml.etree.ElementTree as E
+          for n in E.parse(sys.argv[1]).iter("node"):
+              if not any(sys.argv[2].casefold() in n.get(a,"").casefold() for a in ('text','content-desc')): continue
+              x1,y1,x2,y2=map(int,re.findall(r'\d+',n.get('bounds','')))
+              if x2>x1 and y2>y1:
+                  print((x1+x2)//2,(y1+y2)//2)
+                  sys.exit(0)
+          sys.exit(1)
+          PY
+          }
+          capture() {
+            dev shell uiautomator dump /data/local/tmp/cajuz-iptv.xml >/dev/null
+            dev exec-out cat /data/local/tmp/cajuz-iptv.xml > "$RUNNER_TEMP/favorites-settings-$1.xml"
+          }
+          wait_label() {
+            for i in {1..4}; do
+              capture "$1" && find_label "$RUNNER_TEMP/favorites-settings-$1.xml" "$2" && return 0
+            done
+            echo "Missing label: $2" >&2; return 1
+          }
+          nav_to() {
+            local screen="$1" label="$2" current goal step
+            capture "$screen"
+            read -r current goal <<< "$(python3 - "$RUNNER_TEMP/favorites-settings-$screen.xml" "$label" <<'PY'
+          import sys,xml.etree.ElementTree as E
+          rows=[n for n in E.parse(sys.argv[1]).iter('node') if n.get('text')]
+          x=[i for i,n in enumerate(rows) if n.get('focused')=='true']
+          y=[i for i,n in enumerate(rows) if sys.argv[2].casefold() in n.get('text','').casefold()]
+          assert len(x)==len(y)==1, [(r.get('text'),r.get('focused')) for r in rows]
+          print(x[0],y[0])
+          PY
+          )"
+            for step in {1..12}; do
+              if (( current == goal )); then break; fi
+              if (( current < goal )); then
+                dev shell input dpad keyevent KEYCODE_DPAD_DOWN
+                current=$((current+1))
+              else
+                dev shell input dpad keyevent KEYCODE_DPAD_UP
+                current=$((current-1))
+              fi
+            done
+            capture "$screen-focused"
+            python3 - "$RUNNER_TEMP/favorites-settings-$screen-focused.xml" "$label" <<'PY'
+          import sys,xml.etree.ElementTree as E
+          rows=[n.get('text') for n in E.parse(sys.argv[1]).iter('node') if n.get('text') and n.get('focused')=='true']
+          assert any(sys.argv[2].casefold() in t.casefold() for t in rows), rows
+          print("Reached:",sys.argv[2])
+          PY
+            dev shell input dpad keyevent KEYCODE_DPAD_CENTER
+          }
+          wait_label main 'Canais e listas'
+          nav_to main 'Canais e listas'
+          wait_label iptv 'Sincronizar favoritos'
+          nav_to iptv 'Sincronizar favoritos'
+          wait_label dialog 'Criar código'
+          find_label "$RUNNER_TEMP/favorites-settings-dialog.xml" 'Digitar código'
+          echo 'CAJUZ_SYNC_SETTINGS_PASS: Settings row and remote pairing dialog verified.'
+      - name: Encrypt the unsigned build for local signing after tests
+        working-directory: cajuz
+        run: |
+          set -euo pipefail
+          gradle :app:assembleRelease --console=plain
+          cat > "$RUNNER_TEMP/recipient.pem" <<'PUBLIC_CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIENzCCAp+gAwIBAgIUOQQUd7yXLNQto1d+I9IGggW1mGQwDQYJKoZIhvcNAQEL
+          BQAwKzEpMCcGA1UEAwwgQ2FqdXogVFYgYWxwaGEyOCBidWlsZCB0cmFuc3BvcnQw
+          HhcNMjYxMjA4MjAzOTU0WhcNMjYxMjIyMjAzOTU0WjArMSkwJwYDVQQDDCBDYWp1
+          eiBUViBhbHBoYTI4IGJ1aWxkIHRyYW5zcG9ydDCCAaIwDQYJKoZIhvcNAQEBBQAD
+          ggGPADCCAYoCggGBALL6/kqL+Bcv5lhyhSjwFpQvSCypqYt8T4nmK3S7tqZtoqvY
+          RYKn9TPgLAHLQ5xYcgcCeWpaEcnKSHhUp8BXrRs9HBvz1LeJiwecF+Q+s+TWnNFG
+          gAHOGeQHdjNC8PmU+9ZLjlCnVauwwoufz5mqZdsbKJ9ENcUPBB0ArcKlXVjEn31j
+          PMAb5hQ0lgSeys+zNQ18CDC/dvHzVxoZiOgPVbykt0WH91mrofgGcK5TOKp2hNi6
+          VXbCeW48fdDsNnxZp9g/yv95GK3FLvGXB7cBH8lXhxO7XkARhG1jyY3SI2CQfCRn
+          HsJhXS/T1NUT06FFqfTXDbxZS77pkSlU51GH3m8hNk/oPyCKjaAE/tkJ9q/WlTtp
+          zKYemn6LYaSTxyV1oNh5n7qA3aVlKwU8bOohLOmA5IebEer/Q4+7M6Bw0ab/oGwp
+          s2HWLhfCYHUjG8C7cUeNq7Jmbt6vjM/KlnlDZcgqaNuMIIx6ZOEUaT76PFomTGs8
+          ssbkF0fEU/UlRTBEoQIDAQABo1MwUTAdBgNVHQ4EFgQU7THBaoFaFoMtItrHVQK/
+          ppX9m5IwHwYDVR0jBBgwFoAU7THBaoFaFoMtItrHVQK/ppX9m5IwDwYDVR0TAQH/
+          BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEAZsXIuFQv8mG2nfAQ8xDv57HBUm6o
+          DRIrvw6uWTntdII7bjcUZLt1OcLsPwPp8e8LS4vRVqttxrq3gI3H2yV/9b6+vjbl
+          jrQvFKs/sVu0bS+rDwG9fwLbEMQpT4S/Ly3+1gzYrXJU8h8vIku58TGVUZCgujDO
+          YtBu8bHgD1FCNK6aMI15Rpz3w0jKeRsj2qI8jy3stQ27iYJd3GAE7hp8i9236Ass
+          jXFPSwaJ7o3+kawK3L6vxaFIlQAoJ8hxhlmfVHcUzzAtIY84skzu2DbZHa8pjKjN
+          WTfpONfMCdbnlpvilF7/bHMo03xfNu92B8bO/NERxZR+ILKsr/U1jM/fLlSykP6X
+          tT1IWXxTIFrKp36u4UyOsfaFGgXQFqShUmfq+mvJZGMD11DQy5gsrxGZIX7NliMS
+          5xXqGs7bRgGlTKVu4+ZXcLMp0X69ijx6vmswzsGbkWO7QIXs35KWevjs1k4bG9Rs
+          A0wQFlAladWeSNuksQNe4HUZ5MJWDMUDgrJi
+          -----END CERTIFICATE-----
+          PUBLIC_CERT
+          mkdir -p handoff
+          openssl cms -encrypt -binary -aes256 -in app/build/outputs/apk/release/app-release-unsigned.apk -outform DER -out handoff/Cajuz-TV-1.4.1-alpha28-build.cms "$RUNNER_TEMP/recipient.pem"
+          (cd handoff && sha256sum Cajuz-TV-1.4.1-alpha28-build.cms > SHA256SUMS.txt)
+          rm -f app/build/outputs/apk/release/app-release-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cajuz-TV-1.4.1-alpha28-private-handoff
+          path: cajuz/handoff/
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cajuz-favorites-lan-jvm-results
+          path: |
+            cajuz/app/build/test-results/testDebugUnitTest/
+            ${{ runner.temp }}/favorites-nsd.txt
+            ${{ runner.temp }}/favorites-settings-*.xml
+            ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/emulator-ui31.log
+            ${{ runner.temp }}/favorites-crashes.txt
+            ${{ runner.temp }}/favorites-activities.txt
+            ${{ runner.temp }}/favorites-settings-screen.png
+            ${{ runner.temp }}/favorites-windows.txt
+          if-no-files-found: warn
+
+
