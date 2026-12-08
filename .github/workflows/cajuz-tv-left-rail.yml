@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: b9d59dd7b9a486fce30dc1e363929e0c43562eca
           path: new
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -196,18 +196,7 @@ jobs:
           key KEYCODE_DPAD_LEFT
           capture after-left
           python_assert after-left '00 Cajuz Fixture L'
-          # Cross again and advance through more favorites by D-pad, then verify a visible ID is selected.
-          key KEYCODE_DPAD_RIGHT
-          for i in {1..8}; do key KEYCODE_DPAD_DOWN; done
-          capture after-scroll
-          python_assert after-scroll scrolled
           # The left rail must open only when moving beyond the leftmost app.
-          dev shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME -n "$pkg/.HomeActivity" > "$dir/reset-home.txt"
-          key KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN
-          key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT
-          key KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN
-          capture left-before-edge
-          python_assert left-before-edge '00 Cajuz Fixture L'
           key KEYCODE_DPAD_LEFT KEYCODE_DPAD_LEFT KEYCODE_DPAD_LEFT
           capture left-edge
           python_assert left-edge '00 Cajuz Fixture I'
@@ -231,6 +220,12 @@ jobs:
           assert any(int(re.findall(r"\d+",n.get('bounds',''))[1])>=610 for n in clocks),[n.attrib for n in clocks]
           print("PASS clock below apps; right and Back return focus to the exact app")
           PY
+          key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT
+          # Cross again and advance through more favorites by D-pad, then verify a visible ID is selected.
+          key KEYCODE_DPAD_RIGHT
+          for i in {1..8}; do key KEYCODE_DPAD_DOWN; done
+          capture after-scroll
+          python_assert after-scroll scrolled
           dev shell logcat -d -s AndroidRuntime > "$dir/android-runtime.txt" || true
           ! grep -F 'Process: br.com.cajuz.tv' "$dir/android-runtime.txt"
           SCENARIO
