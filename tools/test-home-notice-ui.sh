@@ -134,8 +134,23 @@ grep -Fq "${stock%%/*}/" "$out/after-home-focus"
 echo 'PASS rejected misleading activation, preserved stock HOME and recovery fields.'
 
 setting > "$out/restore-launch"
+# HOT task launches can return before the new window accepts keys. Gate on both the
+# active window and the real top settings row, then verify the chooser opened.
+for i in {1..12};do
+  dev shell dumpsys window > "$out/restore-settings.window"
+  if grep -F mCurrentFocus "$out/restore-settings.window" | grep -E 'br[.]com[.]cajuz[.]tv/([.]|br[.]com[.]cajuz[.]tv[.])SettingsActivity' >/dev/null &&
+     screen restore-settings-ready && grep -Fq 'Início, Original' "$out/restore-settings-ready.xml";then break;fi
+  sleep .75
+done
+grep -F mCurrentFocus "$out/restore-settings.window" | grep -E 'br[.]com[.]cajuz[.]tv/([.]|br[.]com[.]cajuz[.]tv[.])SettingsActivity' >/dev/null
+grep -Fq 'Início, Original' "$out/restore-settings-ready.xml"
 key DPAD_CENTER
-tap_matching restore-menu "Restaurar launcher original / recuperação anterior"
+if ! tap_matching restore-menu "Restaurar launcher original / recuperação anterior";then
+  # If the D-pad event was not delivered, the row must still actually be on screen.
+  grep -Fq 'Início, Original' "$out/restore-menu.xml"
+  tap_matching restore-top-row "Início, Original"
+  tap_matching restore-menu "Restaurar launcher original / recuperação anterior"
+fi
 tap_matching restore-path "Restaurar via ADB"
 tap_matching restore-confirm "Restaurar"
 wait_notice restored "O Android aponta a Home para o launcher original" no
