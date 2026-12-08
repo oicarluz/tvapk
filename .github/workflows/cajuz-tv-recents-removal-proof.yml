@@ -258,7 +258,13 @@ jobs:
           dev logcat -c
           open_home alpha28
           await_node home "Todos os apps"
-          tap home "Todos os apps"
+          # This landscape launch uses the control. Reset to the hero, then focus the second tool.
+          key KEYCODE_BACK
+          key KEYCODE_DPAD_DOWN
+          key KEYCODE_DPAD_RIGHT
+          capture_ui app-tools-before-ok
+          dev exec-out screencap -p > "$out/app-tools-before-ok.png"
+          key KEYCODE_DPAD_CENTER
           if ! await_node drawer-root Recentes selected; then
             dev exec-out screencap -p > "$out/drawer-opening-failure.png"
             exit 1
@@ -271,6 +277,8 @@ jobs:
           dev uninstall br.com.cajuz.fixture.b | tee "$out/external-uninstall.txt"
           grep -qx Success <(tr -d '\r' < "$out/external-uninstall.txt")
           sleep 2
+          dev shell pm list packages br.com.cajuz.fixture.b > "$out/fixture-b-packages.txt"
+          test ! -s "$out/fixture-b-packages.txt"
           await_node external-removal "$a"
           dev exec-out screencap -p > "$out/external-removal.png"
           if node external-removal "$b" selected; then
@@ -284,7 +292,9 @@ jobs:
           await_node folder-again Recentes selected
           key KEYCODE_BACK
           await_node home-again "Todos os apps"
-          tap home-again "Todos os apps"
+          # Back restores the Home entry tile; OK must reopen from that exact origin.
+          dev exec-out screencap -p > "$out/home-again-before-ok.png"
+          key KEYCODE_DPAD_CENTER
           await_node root-after-refresh Recentes selected
           key KEYCODE_DPAD_CENTER
           await_node only-a "$a" selected
