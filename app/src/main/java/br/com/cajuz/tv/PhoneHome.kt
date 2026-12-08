@@ -57,7 +57,8 @@ import androidx.compose.ui.zIndex
     pinned: List<HomeTile>, controls: Int, number: (MainActivity.Channel?) -> String,
     logo: @Composable (String, Modifier) -> Unit, banner: (String) -> Bitmap?,
     openSearch: () -> Unit, openLibrary: () -> Unit, openApps: () -> Unit, openSettings: () -> Unit,
-    onPlayer: () -> Unit, onControls: () -> Unit, onControl: (Int) -> Unit, overlay: (@Composable () -> Unit)?
+    onPlayer: () -> Unit, onControls: () -> Unit, onControl: (Int) -> Unit, overlay: (@Composable () -> Unit)?,
+    playerOverlay: @Composable () -> Unit = {}
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalGlass.current.base)) {
         val toolbarHeight = 60.dp
@@ -95,6 +96,7 @@ import androidx.compose.ui.zIndex
             else Modifier.offset(y = toolbarHeight).fillMaxWidth().height(videoHeight)
         HeroPlayer(activity, playback, start, false, "", "", controls, number, logo, video,
             touchAction = if (playback.full) onControls else onPlayer, touchControl = onControl)
+        if (playback.full) playerOverlay()
         if (!playback.full && overlay != null) Box(Modifier.fillMaxSize().zIndex(10f).background(LocalGlass.current.base)) {
             overlay()
         }
@@ -166,3 +168,4 @@ import androidx.compose.ui.zIndex
         }
     }
 }
+

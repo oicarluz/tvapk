@@ -44,7 +44,7 @@ class HomePlayback(private val activity: Activity) {
     private var channelIndex=ChannelIndex.empty()
     internal fun setIndex(value:ChannelIndex){channelIndex=value}
     private val epgWorker=Executors.newSingleThreadExecutor()
-    private var schedule:List<MainActivity.Programme> = emptyList()
+    private var schedule by mutableStateOf<List<MainActivity.Programme>>(emptyList())
     private var nextEpgCheck=0L
     private var epgBusy=false
     private var epgRequest=0

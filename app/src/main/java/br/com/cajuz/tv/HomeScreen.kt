@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.*
     appRevision:Int,digits:String,numberFeedback:String,controls:Int,
     channelNumber:(MainActivity.Channel?)->String,logo:@Composable (String,Modifier)->Unit,banner:(String)->Bitmap?,
     geometryChanged:(HomeLayout.Geometry)->Unit,activate:(String,String,Boolean)->Unit,openRail:()->Unit,
-    overlay:(@Composable ()->Unit)?=null,sleepText:String=""
+    overlay:(@Composable ()->Unit)?=null,sleepText:String="",playerOverlay:@Composable ()->Unit={}
 ){
     val palette=if(light)GlassPalette.Light else GlassPalette.Dark
     val nativeScene=remember{NativeGlassScene()}
@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.*
                         LauncherRail(activity,header,currentItem,activate)
                     }else LauncherRailHint(openRail)
                 }
+                if(playback.full)playerOverlay()
                 if(!playback.full&&overlay!=null){
                     Box(Modifier.fillMaxSize().zIndex(10f).background(palette.base)){overlay()}
                 }
@@ -72,3 +73,4 @@ import androidx.compose.ui.unit.*
         }
     }
 }
+

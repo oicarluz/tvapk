@@ -100,6 +100,15 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private var drawerPendingRecentsPkg:String?=null
     private var confirmDigits=false
     private var controlAtDown=-1
+    private val playerGuideReader=Executors.newSingleThreadExecutor()
+    private var livePanel by mutableStateOf<LivePanel?>(null)
+    private var liveSelection by mutableIntStateOf(-1)
+    private var livePrograms by mutableStateOf<List<MainActivity.Programme>>(emptyList())
+    private var liveProgramOffset by mutableIntStateOf(0)
+    private var liveGuideBusy by mutableStateOf(false)
+    private var liveGuideRequest=0
+    private var pendingLiveGuide:Runnable?=null
+    private var panelConfirmKey=0
     private var all by mutableStateOf<List<MainActivity.Channel>>(emptyList())
     private var favorites by mutableStateOf<List<MainActivity.Channel>>(emptyList())
     private var shelf by mutableStateOf<List<HomeApps.Item>>(emptyList())
@@ -124,6 +133,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         if(dead)return
         libraryLoaded=loaded;all=c;favorites=f;channelIndex=index;playback.setIndex(index);light=CajuzTheme.isLight(activity)
         clearNumber();syncNavigation();navRevision++
+        if(livePanel!=null)syncLivePanel()
         ensureChannel()
         if(searchOpen)refreshSearch(true)
     }
@@ -135,6 +145,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         if(current!=null&&index.byKey(ChannelIdentity.key(current))==null)leavePlayer(unavailable=true)
         else if(current==null&&playback.vodTitle==null)startCard=makeStartCard()
         syncNavigation();navRevision++
+        if(livePanel!=null)syncLivePanel()
         if(searchOpen)refreshSearch(true)
     }
     fun refreshApps(pkg:String?){
@@ -162,14 +173,14 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         }
         maybeReopenRecents();ensureChannel()
     }
-    fun pause(){if(drawerOpen&&!drawerUninstallInFlight)closeAppsDrawer();hideControls();homeActive=false;pressedKey=0;clearNumber();remoteHandler.removeCallbacksAndMessages(null);numberFeedback="";playback.pause()}
-    fun destroy(){dead=true;pause();searchReader.shutdownNow();shelfReader.shutdownNow();drawerReader.shutdownNow();playback.destroy();compose.disposeComposition();imgCache.evictAll()}
+    fun pause(){if(drawerOpen&&!drawerUninstallInFlight)closeAppsDrawer();hideControls();closeLivePanel();homeActive=false;pressedKey=0;clearNumber();remoteHandler.removeCallbacksAndMessages(null);numberFeedback="";playback.pause()}
+    fun destroy(){dead=true;pause();searchReader.shutdownNow();shelfReader.shutdownNow();drawerReader.shutdownNow();playerGuideReader.shutdownNow();playback.destroy();compose.disposeComposition();imgCache.evictAll()}
     fun returnTop(){resetNavigation()}
     fun resetForHome(){
         if(drawerOpen)closeAppsDrawer()
         cancelRecentsReturn()
         closeSearch();requestedChannel=null;playerReturn=null
-        hideControls();pressedKey=0;clearNumber()
+        hideControls();closeLivePanel();pressedKey=0;clearNumber()
         if(playback.full)playback.leaveFull(all)
         // HOME resets navigation, not the requirement to choose an available channel.
         resetNavigation();ensureChannel()
@@ -297,7 +308,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     }
     private fun leavePlayer(unavailable:Boolean=false){
         val anchor=playerReturn;playerReturn=null
-        hideControls();clearNumber();pressedKey=0
+        closeLivePanel();hideControls();clearNumber();pressedKey=0
         if(unavailable){
             waitForChannelChoice=true
             playback.clearChannel()
@@ -343,7 +354,8 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         val up=e.action==AndroidKey.ACTION_UP
         if(drawerOpen&&!playback.full)return drawerRemote(e)
         if(searchOpen&&!playback.full)return searchRemote(e)
-        if(e.isCanceled){pressedKey=0;confirmDigits=false;clearNumber();return false}
+        if(e.isCanceled){pressedKey=0;panelConfirmKey=0;confirmDigits=false;clearNumber();return false}
+        if(playback.full&&livePanel!=null&&livePanelRemote(key,down,up,e.repeatCount))return true
         val digit=when(key){
             in AndroidKey.KEYCODE_0..AndroidKey.KEYCODE_9->key-AndroidKey.KEYCODE_0
             in AndroidKey.KEYCODE_NUMPAD_0..AndroidKey.KEYCODE_NUMPAD_9->key-AndroidKey.KEYCODE_NUMPAD_0
@@ -377,8 +389,13 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                 pressedKey=0;clearNumber();cancelNumberFeedback()
                 if(playback.full){
                     if(controls>=0){if(horizontal!=0)showControls(PlayerControlPolicy.step(controls,horizontal));else showControls(controls)}
-                    else if(playback.vodTitle==null&&horizontal!=0&&e.repeatCount==0)zap(horizontal)
-                    else if(delta!=0&&e.repeatCount==0)showControls()
+                    else when(LivePlayerKeys.direction(delta,horizontal,playback.vodTitle==null,e.repeatCount!=0)){
+                        LivePlayerKeys.Move.PREVIOUS->zap(-1)
+                        LivePlayerKeys.Move.NEXT->zap(1)
+                        LivePlayerKeys.Move.FAVORITES->openLivePanel(LivePanel.FAVORITES)
+                        LivePlayerKeys.Move.OPTIONS,LivePlayerKeys.Move.CONTROLS->showControls()
+                        else->Unit
+                    }
                 }else{
                     syncNavigation()
                     val row=navigation.row;val item=navigation.item
@@ -400,7 +417,10 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                 pressedKey=0
                 if(confirmDigits){confirmDigits=false;if(digits.isNotEmpty())commitNumber();return true}
                 if(playback.full){
-                    if(controlAtDown<0){if(playback.state==PlaybackPolicy.State.FAILED||playback.state==PlaybackPolicy.State.OFFLINE)showPlaybackOptions()else showControls()} else{hideControls();activateControl(controlAtDown)}
+                    if(controlAtDown>=0){hideControls();activateControl(controlAtDown)}
+                    else if(playback.vodTitle==null)openLivePanel(LivePanel.GUIDE)
+                    else if(playback.state==PlaybackPolicy.State.FAILED||playback.state==PlaybackPolicy.State.OFFLINE)showPlaybackOptions()
+                    else showControls()
                 }else if(pressedRow==navigation.row&&pressedItem==navigation.item){
                     val currentStartKey=if(pressedRow=="hero"&&playback.channel==null)startCard.key() else null
                     if(pressedRow=="hero"&&pressedStartKey!=currentStartKey){
@@ -845,10 +865,107 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         CajuzDesign.dialog(activity).setTitle("Fontes e qualidade")
             .setItems(labels.toTypedArray()){_,i->playback.chooseSource(if(i==0)null else sources[i-1])}.setNegativeButton("Fechar",null).show()
     }
-    private fun showProgramme(){
-        val schedule=playback.programmes().filter{it.end>System.currentTimeMillis()}.take(24)
-        val body=schedule.joinToString("\n\n"){tvTime(it.start)+" – "+tvTime(it.end)+" · "+it.title+if(it.desc.isNullOrBlank())"" else "\n"+it.desc}
-        CajuzDesign.dialog(activity).setTitle("Programação").setMessage(body.ifBlank{"Nenhum programa disponível."}).setPositiveButton("Fechar",null).show()
+    private fun liveChannels(panel:LivePanel):List<MainActivity.Channel> =
+        if(panel==LivePanel.FAVORITES)favorites else all
+
+    private fun openLivePanel(panel:LivePanel){
+        if(!playback.full||playback.vodTitle!=null)return
+        closeLivePanel();hideControls();clearNumber();cancelNumberFeedback();pressedKey=0
+        val current=playback.channel?.let{ChannelIdentity.key(it)}
+        val items=liveChannels(panel)
+        liveSelection=LivePlayerKeys.initial(items.size,items.indexOfFirst{ChannelIdentity.key(it)==current})
+        livePanel=panel
+        if(panel==LivePanel.GUIDE)readLiveProgramme()
+    }
+    private fun closeLivePanel(){
+        pendingLiveGuide?.let{remoteHandler.removeCallbacks(it)};pendingLiveGuide=null
+        liveGuideRequest++;livePanel=null;liveSelection=-1;liveProgramOffset=0
+        livePrograms=emptyList();liveGuideBusy=false;panelConfirmKey=0
+    }
+    private fun syncLivePanel(){
+        val panel=livePanel?:return
+        liveSelection=LivePlayerKeys.initial(liveChannels(panel).size,liveSelection)
+        if(panel==LivePanel.GUIDE)readLiveProgramme()
+    }
+    private fun readLiveProgramme(){
+        pendingLiveGuide?.let{remoteHandler.removeCallbacks(it)};pendingLiveGuide=null
+        val request=++liveGuideRequest
+        liveProgramOffset=0;livePrograms=emptyList();liveGuideBusy=false
+        val selected=all.getOrNull(liveSelection)?:return
+        if(playback.channel?.let{ChannelIdentity.key(it)}==ChannelIdentity.key(selected))return
+        liveGuideBusy=true
+        val work=Runnable{
+            pendingLiveGuide=null
+            if(dead||!homeActive||livePanel!=LivePanel.GUIDE||request!=liveGuideRequest)return@Runnable
+            // Read cached guide entries only. Browsing must not trigger a download for each channel.
+            playerGuideReader.execute{
+                val result=runCatching{upcomingPrograms(EpgStore.schedule(activity,selected))}.getOrDefault(emptyList())
+                remoteHandler.post{
+                    if(dead||!homeActive||livePanel!=LivePanel.GUIDE||request!=liveGuideRequest)return@post
+                    livePrograms=result;liveGuideBusy=false
+                }
+            }
+        }
+        pendingLiveGuide=work;remoteHandler.postDelayed(work,100)
+    }
+    private fun upcomingPrograms(items:List<MainActivity.Programme>):List<MainActivity.Programme>{
+        val now=System.currentTimeMillis()
+        return items.asSequence().filter{it.end>now}.sortedBy{it.start}.take(48).toList()
+    }
+    private fun currentLivePrograms():List<MainActivity.Programme>{
+        val selected=all.getOrNull(liveSelection)?:return emptyList()
+        val current=playback.channel
+        return if(current!=null&&ChannelIdentity.key(selected)==ChannelIdentity.key(current))
+            upcomingPrograms(playback.programmes()) else livePrograms
+    }
+    private fun confirmLiveChannel(index:Int){
+        val panel=livePanel?:return
+        val row=liveChannels(panel).getOrNull(index)?:return
+        val target=channelIndex.byKey(ChannelIdentity.key(row))?:return
+        closeLivePanel();playback.tune(target)
+    }
+    private fun tapLiveChannel(index:Int){
+        if(livePanel==LivePanel.FAVORITES||liveSelection==index){confirmLiveChannel(index);return}
+        liveSelection=index;readLiveProgramme()
+    }
+    private fun livePanelRemote(key:Int,down:Boolean,up:Boolean,repeat:Int):Boolean{
+        val panel=livePanel?:return false
+        when(key){
+            AndroidKey.KEYCODE_BACK->{if(up)closeLivePanel();return true}
+            AndroidKey.KEYCODE_DPAD_UP,AndroidKey.KEYCODE_DPAD_DOWN->{
+                if(down){
+                    panelConfirmKey=0
+                    val next=LivePlayerKeys.move(liveChannels(panel).size,liveSelection,if(key==AndroidKey.KEYCODE_DPAD_UP)-1 else 1)
+                    if(next!=liveSelection){liveSelection=next;if(panel==LivePanel.GUIDE)readLiveProgramme()}
+                }
+                return true
+            }
+            AndroidKey.KEYCODE_DPAD_LEFT,AndroidKey.KEYCODE_DPAD_RIGHT->{
+                if(down){
+                    panelConfirmKey=0
+                    if(panel==LivePanel.GUIDE){
+                        val delta=if(key==AndroidKey.KEYCODE_DPAD_LEFT)-3 else 3
+                        liveProgramOffset=(liveProgramOffset+delta).coerceIn(0,(currentLivePrograms().size-1).coerceAtLeast(0))
+                    }else if(key==AndroidKey.KEYCODE_DPAD_RIGHT&&repeat==0)closeLivePanel()
+                }
+                return true
+            }
+            AndroidKey.KEYCODE_DPAD_CENTER,AndroidKey.KEYCODE_ENTER,AndroidKey.KEYCODE_NUMPAD_ENTER->{
+                if(down&&repeat==0)panelConfirmKey=key
+                if(up&&panelConfirmKey==key){panelConfirmKey=0;confirmLiveChannel(liveSelection)}
+                return true
+            }
+            AndroidKey.KEYCODE_MENU->{if(up){closeLivePanel();showPlaybackOptions()};return true}
+            AndroidKey.KEYCODE_CHANNEL_UP,AndroidKey.KEYCODE_CHANNEL_DOWN->{return true}
+            in AndroidKey.KEYCODE_0..AndroidKey.KEYCODE_9,in AndroidKey.KEYCODE_NUMPAD_0..AndroidKey.KEYCODE_NUMPAD_9->{return true}
+            else->return false
+        }
+    }
+    @Composable private fun LiveOverlay(){
+        val panel=livePanel?:return
+        LivePlayerPanel(panel,liveChannels(panel),liveSelection,playback.channel?.let{ChannelIdentity.key(it)},
+            if(panel==LivePanel.GUIDE)currentLivePrograms() else emptyList(),liveProgramOffset,liveGuideBusy,
+            ::channelNumber,::tapLiveChannel,::closeLivePanel)
     }
     private fun showPlaybackOptions(){
         val c=playback.channel
@@ -857,7 +974,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         CajuzDesign.dialog(activity).setTitle(c.name)
             .setItems(arrayOf(if(favorite)"Remover favorito" else "Adicionar favorito","Programação","Ocultar canal","Tentar reconectar","Próximo canal","Configurações de rede"),{_,i->when(i){
                 0->if(favorite)owner.changeFavorite(c,false)else owner.addFavorite(c)
-                1->showProgramme()
+                1->openLivePanel(LivePanel.GUIDE)
                 2->owner.changeFavorite(c,true)
                 3->playback.retry()
                 4->zap(1)
@@ -981,7 +1098,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     }
     fun phoneBack():Boolean{
         if(!phoneLayout||dead||!homeActive)return false
-        if(playback.full){leavePlayer();return true}
+        if(playback.full){if(livePanel!=null)closeLivePanel() else if(controls>=0)hideControls() else leavePlayer();return true}
         if(drawerOpen){drawerBack();return true}
         if(filterPicker!=null){filterPicker=null;return true}
         if(guideChannel!=null){closeChannelGuide();return true}
@@ -1022,7 +1139,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
             onPlayer={activateHomeTile("hero","player",false)},
             onControls={if(controls>=0)hideControls() else if(playback.state==PlaybackPolicy.State.FAILED||
                 playback.state==PlaybackPolicy.State.OFFLINE)showPlaybackOptions()else showControls()},
-            onControl={hideControls();activateControl(it)},overlay=overlay)
+            onControl={hideControls();activateControl(it)},overlay=overlay,playerOverlay={LiveOverlay()})
     }
 
     @Composable private fun RenderHome(){
@@ -1062,6 +1179,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         val headerTiles=remember(nativeTop){tiles("header")}
         HomeScreen(activity,light,playback,startCard,currentRow,currentItem,favoriteTiles,pinnedTiles,appTools,headerTiles,
             favoriteTopRow,appRevision,digits,numberFeedback,controls,::channelNumber,{url,mod->RemoteImage(url,mod)},::appBanner,
-            ::geometryChanged,::activateHomeTile,{syncNavigation();navigation.openRail();navRevision++},overlay,sleepText)
+            ::geometryChanged,::activateHomeTile,{syncNavigation();navigation.openRail();navRevision++},overlay,sleepText,playerOverlay={LiveOverlay()})
     }
 }
+

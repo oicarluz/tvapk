@@ -1,0 +1,127 @@
+name: Cajuz TV 1.4.1-alpha25 remote and guide validation
+on:
+  push:
+    branches: [sage/tv-live-remote-guide]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: eb943afe0b713b2b947c096ee1e7ff0ee0430a40
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Compile debug and release and verify regressions
+        run: |
+          set -o pipefail
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar" || sdkmanager "platforms;android-35"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" || sdkmanager "build-tools;35.0.0"
+          python3 tools/prepare-launcher.py upstream
+          python3 tools/test-home-confirmation.py app/src/main/java/br/com/cajuz/tv/HomeMode.java
+          gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease --stacktrace 2>&1 | tee "$RUNNER_TEMP/cajuz-build.log" && exit 0
+          if grep -qiE 'status code 429|Too Many Requests|status code 503' "$RUNNER_TEMP/cajuz-build.log"; then
+            sleep 8
+            gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease --stacktrace
+          else
+            exit 1
+          fi
+      - name: Boot isolated Android TV using the proven upgrade recipe
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          avdmanager="$(dirname "$sdk")/avdmanager"
+          images="system-images;android-36;android-tv;x86_64"
+          echo "Selected emulator image: $images"
+          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
+          "$sdk" 'emulator' 'platform-tools' "$images"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-live-remote-evidence"
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -skin 1280x720 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for i in {1..100}; do
+            if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
+               [[ "$(timeout 10 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] &&
+               timeout 15 "$adb" -s emulator-5554 shell pm list features > "$RUNNER_TEMP/atv-features" 2>/dev/null &&
+               grep -qx 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"; then
+              echo 'Android TV ready: ADB online, boot complete, Leanback present.'
+              exit 0
+            fi
+            sleep 3
+          done
+          "$adb" devices -l || true
+          tail -35 "$RUNNER_TEMP/emulator.log"
+          exit 1
+      - name: Exercise real remote key events with synthetic IPTV and EPG
+        run: |
+          set -euo pipefail
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          /usr/bin/python3 -c 'import PIL' || (sudo apt-get update && sudo apt-get install -y python3-pil)
+          bash tools/test-live-player-remote.sh "$RUNNER_TEMP/cajuz-live-remote-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cajuz-live-remote-test-evidence
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            ${{ runner.temp }}/cajuz-live-remote-evidence/
+            ${{ runner.temp }}/cajuz-build.log
+          if-no-files-found: warn
+      - name: Seal release for local permanent signing
+        run: |
+          set -euo pipefail
+          mkdir -p handoff
+          cat > "$RUNNER_TEMP/recipient.pem" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEMTCCApmgAwIBAgIUYAK37NJOoCyMEdjAHEsqDYl/ckgwDQYJKoZIhvcNAQEL
+          BQAwKDEmMCQGA1UEAwwdQ2FqdXogVFYgYWxwaGEyNSBDSSB0cmFuc3BvcnQwHhcN
+          MjYxMjA4MTIwMTA2WhcNMjYxMjEwMTIwMTA2WjAoMSYwJAYDVQQDDB1DYWp1eiBU
+          ViBhbHBoYTI1IENJIHRyYW5zcG9ydDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCC
+          AYoCggGBAKjZ+8PsbGs+6i26etespmmGx84h416MQrlSMoVsni+gIvJxOiHygFez
+          QL/uWf71oHmHNhJ6LuPSyHar1IE20SGsphhXke7wNm+rVtj1W/oOfiwn1nMA7zW+
+          r39foNiRxHe/Ajm6Wzp8L+yiTxsOukVekd23xS9q2zAa60IPzlB9Qv5/wbuc52bz
+          tLCHkLKeJOYn3ky0tD2NvIkpNZ6MP5q+giAgcyvIkVf9Fzmzq9v1viPKcakEpJo+
+          FokyMPNELnUZ1eo7RYe71hrYDUPbEnkkC1FvMc+G22HkUeqp2g2MJSuwSIvR3U4X
+          aRKzy5xPiCKJ9jSmOsBgLjJjOM4m6LilfIokIatiNW8g0YoDf+Xkpa3VfMZqx7Vd
+          LZQs2zBzlJuyw6rLkcIorJ3k41RcHBJfRKUBNXvCkoLu7GD9T+PvpCCbI42nQe1I
+          SpiEIoHxT5Adkx45+s/0ypFnkqIcktqItinDq14WTn7pOzttFWLmw7G/r6/7em3R
+          4dNq0LENCQIDAQABo1MwUTAdBgNVHQ4EFgQUTb8fvWnegHcYGGnRLTa7wHmxjwww
+          HwYDVR0jBBgwFoAUTb8fvWnegHcYGGnRLTa7wHmxjwwwDwYDVR0TAQH/BAUwAwEB
+          /zANBgkqhkiG9w0BAQsFAAOCAYEATwQQ1pbHFibVbMItGzuBPEgCRN91rvTtX5+n
+          IKoIuDfzds+uHb91zEUA1uxabWBryqSztxDLmy5K4YIrBdzrUSGX+pphrn+jvx/d
+          D4pCxipaAEIFtVusve2GIbrLHr6KeaUjp+hHg261mo+fVtzShWzuzF3ie9OI5ykF
+          PMrsQ66wPv4sstMhcTu37C4jnI2duuBkeRlnNQtYBP1q6INSNbOGE7GEcZlsCXv9
+          j684z5lwJEvPXC0TYLPIjQvsIDeopEJH55D7w7C0aL0os4OzJLWBT1G+IOlHjjCL
+          /qXrLROeSO4eOEEnYgfstyESWs7RnVxlJWCVHFJcEeswSJvpJQA2F6zHQsS6JHku
+          0/zEaglM9riGdF18jO96M46nzhYKBBNbY2z/JVCERU2FNCRzsih8wWDD9hgN5oZg
+          gBpQY+a9WT4QpjZ7DS2PJbCvDuWQ33MWQGIKJWQBDq7d9+GITJLPhBOV43Spmxel
+          v6QvTK4Mgpd22tPzliNiF0YXEXTk
+          -----END CERTIFICATE-----
+          CERT
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/zipalign" -f -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$RUNNER_TEMP/aligned.apk" -out handoff/Cajuz-TV-1.4.1-alpha25-build.cms "$RUNNER_TEMP/recipient.pem"
+          (cd handoff && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cajuz-TV-1.4.1-alpha25-private-handoff
+          path: handoff/
+          retention-days: 1
+          if-no-files-found: error
