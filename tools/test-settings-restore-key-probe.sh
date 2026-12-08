@@ -175,7 +175,16 @@ if grep -Fq 'Restaurar launcher original / recuperação anterior' "$out/restore
   tap_matching restore-menu "Restaurar launcher original / recuperação anterior"
 elif grep -Fq 'Início, Original' "$out/restore-key-after.xml"; then
   printf '%s STILL_ON_SETTINGS_AFTER_FAILED_ACTIVATION\n' "$button" | tee "$out/restore-key.result"
-  tap_matching restore-top-row "Início, Original"
+  # Before sending any additional touch, check whether this is a one-time
+  # navigation DOWN consumed while leaving touch mode.
+  key "$button"
+  screen restore-key-second
+  if grep -Fq 'Restaurar launcher original / recuperação anterior' "$out/restore-key-second.xml"; then
+    echo "SECOND_KEY_OPENED_WITHOUT_TOUCH" | tee "$out/restore-second.result"
+  else
+    echo "SECOND_KEY_STILL_ON_SETTINGS" | tee "$out/restore-second.result"
+    tap_matching restore-top-row "Início, Original"
+  fi
   tap_matching restore-menu "Restaurar launcher original / recuperação anterior"
 else
   printf '%s UNEXPECTED_SCREEN_AFTER_FAILED_ACTIVATION\n' "$button" | tee "$out/restore-key.result"
@@ -190,3 +199,43 @@ cmp "$out/before.resolve" "$out/restored.resolve"
 ! grep -Fxq "package:${stock%%/*}" "$out/restored.disabled"
 for f in library.json cajuz_options.xml cajuz_playback.xml;do path="shared_prefs/$f";[[ "$f" != library.json ]] || path="files/$f";get "$path" > "$out/after-$f";cmp "$out/before-$f" "$out/after-$f";done
 echo 'PASS positive control: exact stock restoration confirmed, playback data unchanged.'
+
+# Sham: introduce a real pointer tap without attempting to replace HOME.
+# Dismiss the menu with BACK (not a directional/confirm key), round-trip
+# through stock HOME, then see whether the first and second confirms differ.
+tap_matching sham-top-row "Início, Original"
+screen sham-menu
+grep -Fq 'Restaurar launcher original / recuperação anterior' "$out/sham-menu.xml"
+key BACK
+screen sham-closed
+grep -Fq 'Início, Original' "$out/sham-closed.xml"
+key HOME
+setting > "$out/sham-launch"
+for i in {1..12}; do
+  dev shell dumpsys window > "$out/sham.window"
+  if grep -F mCurrentFocus "$out/sham.window" | grep -E 'br[.]com[.]cajuz[.]tv/([.]|br[.]com[.]cajuz[.]tv[.])SettingsActivity' >/dev/null &&
+     screen sham-before && grep -Fq 'Início, Original' "$out/sham-before.xml"; then break; fi
+  sleep .75
+done
+grep -F mCurrentFocus "$out/sham.window" | grep -E 'br[.]com[.]cajuz[.]tv/([.]|br[.]com[.]cajuz[.]tv[.])SettingsActivity' >/dev/null
+grep -Fq 'Início, Original' "$out/sham-before.xml"
+for shot in 1 2; do
+  key "$button"
+  screen "sham-key-$shot"
+  if grep -Fq 'Restaurar launcher original / recuperação anterior' "$out/sham-key-$shot.xml"; then
+    printf 'SHAM_OPENED_ON_KEY_%s\n' "$shot" | tee "$out/sham.result"
+    key BACK
+    break
+  else
+    grep -Fq 'Início, Original' "$out/sham-key-$shot.xml"
+  fi
+  if [[ "$shot" == 2 ]]; then echo SHAM_STILL_ON_SETTINGS | tee "$out/sham.result"; fi
+done
+capture_state sham-after
+cmp "$out/restored.resolve" "$out/sham-after.resolve"
+cmp "$out/restored.state" "$out/sham-after.state"
+for f in library.json cajuz_options.xml cajuz_playback.xml; do
+  path="shared_prefs/$f"; [[ "$f" != library.json ]] || path="files/$f"
+  get "$path" > "$out/sham-after-$f"
+  cmp "$out/before-$f" "$out/sham-after-$f"
+done
