@@ -2,7 +2,9 @@ name: Cajuz TV Settings keys after a failed Home activation
 on:
   push:
     branches: [sage/tv-home-notice-proof]
-    paths: [.github/workflows/cajuz-settings-restore-key-probe.yml]
+    paths:
+      - .github/workflows/cajuz-settings-restore-key-probe.yml
+      - tools/test-settings-restore-key-probe.sh
 permissions:
   contents: read
 jobs:
