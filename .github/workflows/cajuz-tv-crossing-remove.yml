@@ -204,6 +204,40 @@ jobs:
           key KEYCODE_DPAD_LEFT
           capture after-left
           python_assert after-left '00 Cajuz Fixture L'
+          # Compare the same dialog canceled from each remote entry point.
+          key KEYCODE_DPAD_RIGHT KEYCODE_MENU
+          capture menu-cancel-open
+          grep -qF 'Remover dos favoritos' "$dir/menu-cancel-open.xml"
+          key KEYCODE_BACK KEYCODE_DPAD_LEFT
+          capture menu-cancel-return
+          python_assert menu-cancel-return '00 Cajuz Fixture L'
+          echo "RESULT MENU cancel: exact original app"
+          key KEYCODE_DPAD_RIGHT
+          capture long-target
+          python_assert long-target 'Canal 04'
+          dev shell input keyevent --longpress KEYCODE_DPAD_CENTER
+          capture long-cancel-open
+          grep -qF 'Remover dos favoritos' "$dir/long-cancel-open.xml"
+          key KEYCODE_BACK KEYCODE_DPAD_LEFT
+          capture long-cancel-return
+          if python_assert long-cancel-return '00 Cajuz Fixture L'; then
+            echo "RESULT OK-long cancel: exact original app"
+          elif python_assert long-cancel-return 'Escolher canal'; then
+            echo "RESULT OK-long cancel: lost original app; focused player"
+          else
+            echo "Unexpected focus after canceling a long-OK menu"
+            exit 1
+          fi
+          # Reset the focus explicitly; cancellation must leave all favorites intact.
+          dev shell am force-stop "$pkg"
+          dev shell am start -W -n "$pkg/.HomeActivity" >/dev/null
+          capture after-restart
+          python_assert after-restart 'Escolher canal'
+          key KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN
+          key KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT
+          key KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN
+          capture reset-last-app
+          python_assert reset-last-app '00 Cajuz Fixture L'
           # We deliberately use four favorites: bottom-right app enters Canal 04,
           # then removal remaps that slot to the Add card (same logical row).
           key KEYCODE_DPAD_RIGHT
