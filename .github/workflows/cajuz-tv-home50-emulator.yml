@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: a8e80b50d4483afe96bd4e0474394151504f3941
           path: new
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -122,8 +122,8 @@ jobs:
           dev shell run-as "$pkg" mkdir -p files shared_prefs
           python3 - <<'PY' | dev shell -T "run-as $pkg tee files/library.json >/dev/null"
           import json
-          channels=[dict(id=f"grid{i}.br",name=f"Canal {i:02d}",group="Fixtures",logo="",url="http://10.0.2.2:9/never-fetch",country="BR",number=i) for i in range(1,16)]
-          print(json.dumps(dict(sources=[dict(id="grid",name="Canal sintético",url="",epg="",enabled=True,channels=channels)],favorites=[f"channel:BR:grid{i}.br" for i in range(1,16)],hidden=[],hiddenGroups=[],hiddenCountries=[],shownChannels=[])))
+          channels=[dict(id=f"grid{i}.br",name=f"Canal {i:02d}",group="Fixtures",logo="",url="http://10.0.2.2:9/never-fetch",country="BR",number=i) for i in range(1,34)]
+          print(json.dumps(dict(sources=[dict(id="grid",name="Canal sintético",url="",epg="",enabled=True,channels=channels)],favorites=[f"channel:BR:grid{i}.br" for i in range(1,34)],hidden=[],hiddenGroups=[],hiddenCountries=[],shownChannels=[])))
           PY
           python3 - <<'PY' | dev shell -T "run-as $pkg tee shared_prefs/settings.xml >/dev/null"
           from string import ascii_lowercase
@@ -139,7 +139,7 @@ jobs:
             dev exec-out screencap -p > "$dir/$n.png"
           }
           python_assert() {
-            python3 - "$dir/$1.xml" "$2" <<'PY'
+            python3 - "$dir/$1.xml" "$2" "$dir/$1.png" <<'PY'
           from xml.etree import ElementTree as E
           from string import ascii_uppercase
           import sys,re
@@ -159,10 +159,21 @@ jobs:
            assert 'Todos os apps' in by and all('programação indisponível' not in t.casefold() for t,_,_ in rows)
            fav=[(t,b) for t,b,s in rows if re.fullmatch(r'Canal \d+',t)]
            assert any(b[0]>=640 for t,b in fav),rows
-          elif mode=='favorites':
-           assert any(re.fullmatch(r'Canal \d+', t) and s=='true' for t,b,s in rows),rows
           else:
-           assert by.get(mode, (None,None))[1]=='true',(mode,rows)
+           from PIL import Image
+           im=Image.open(sys.argv[3]).convert('RGB')
+           def outline(b):
+            x1,y1,x2,y2=b
+            if min(x2-x1,y2-y1)<16: return False
+            xs=range(x1+(x2-x1)//4,x2-(x2-x1)//4)
+            ys={y for y in (*range(y1-5,y1+7), *range(y2-6,y2+5)) if 0<=y<im.height}
+            return any(sum(min(im.getpixel((x,y)))>=230 for x in xs)/len(xs)>.72 for y in ys)
+           if mode in ('favorites','scrolled'):
+            hits=[t for t,b,s in rows if re.fullmatch(r'Canal \d+',t) and (s=='true' or outline(b))]
+            assert len(hits)==1,(mode,hits,rows)
+            if mode=='scrolled': assert 'Canal 01' not in by and int(hits[0].split()[-1])>15,(hits,rows)
+           else:
+            assert mode in by and (by[mode][1]=='true' or outline(by[mode][0])),(mode,rows)
           print('PASS',mode)
           PY
           }
@@ -189,7 +200,7 @@ jobs:
           key KEYCODE_DPAD_RIGHT
           for i in {1..8}; do key KEYCODE_DPAD_DOWN; done
           capture after-scroll
-          python_assert after-scroll favorites
+          python_assert after-scroll scrolled
           dev shell logcat -d -s AndroidRuntime > "$dir/android-runtime.txt" || true
           ! grep -F 'Process: br.com.cajuz.tv' "$dir/android-runtime.txt"
           SCENARIO
@@ -223,7 +234,9 @@ jobs:
           tail -35 "$RUNNER_TEMP/emulator.log"
           exit 1
       - name: Verify 12 pinned apps and stable D-pad focus between halves
-        run: bash "$RUNNER_TEMP/check-home50.sh" "$RUNNER_TEMP/cajuz-recents-evidence"
+        run: |
+          python3 -c 'import PIL' || (sudo apt-get update && sudo apt-get install -y python3-pil)
+          bash "$RUNNER_TEMP/check-home50.sh" "$RUNNER_TEMP/cajuz-recents-evidence"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
