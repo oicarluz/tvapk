@@ -160,6 +160,12 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
                 shelf=apps.filter{it.pkg!=activity.packageName}
                 nativeTop=top.filter{it.kind!=HomeApps.RECENTS}
                 appRevision++;syncNavigation();navRevision++
+                // Package broadcasts can arrive while Recentes is already open.
+                // A system uninstall launched here is refreshed on resume instead.
+                if(pkg!=null&&drawerOpen&&!drawerUninstallInFlight){
+                    drawerPressedIndex=-1
+                    loadDrawerItems(preserveFocus=true)
+                }
             }
         }
     }
