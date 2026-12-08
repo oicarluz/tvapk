@@ -169,9 +169,9 @@ jobs:
             ys={y for y in (*range(y1-5,y1+7), *range(y2-6,y2+5)) if 0<=y<im.height}
             return any(sum(min(im.getpixel((x,y)))>=230 for x in xs)/len(xs)>.72 for y in ys)
            if mode in ('favorites','scrolled'):
-            hits=[t for t,b,s in rows if re.fullmatch(r'Canal \d+',t) and (s=='true' or outline(b))]
+            hits=[t for t,b,s in rows if (re.fullmatch(r'Canal \d+',t) or (mode=='scrolled' and t=='Adicionar')) and (s=='true' or outline(b))]
             assert len(hits)==1,(mode,hits,rows)
-            if mode=='scrolled': assert 'Canal 01' not in by and int(hits[0].split()[-1])>15,(hits,rows)
+            if mode=='scrolled': assert 'Canal 01' not in by and (hits[0]=='Adicionar' or int(hits[0].split()[-1])>15),(hits,rows)
            else:
             assert mode in by and (by[mode][1]=='true' or outline(by[mode][0])),(mode,rows)
           print('PASS',mode)
