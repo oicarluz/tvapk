@@ -12,30 +12,38 @@ import static org.junit.Assert.*;
  * covers it end to end on the TCL.
  */
 public class AppsDrawerNavigationTest {
-    @Test public void moveStaysInsideRow() {
-        // 12 items: rows of 5 / 5 / 2. Right from the last cell of row 0 stays put (no wrap).
-        assertEquals(4, AppsDrawerNavigation.move(4, 1, 0, 12));
-        assertEquals(3, AppsDrawerNavigation.move(4, -1, 0, 12));
-        assertEquals(0, AppsDrawerNavigation.move(0, -1, 0, 12));
-        assertEquals(6, AppsDrawerNavigation.move(5, 1, 0, 12));
+    @Test public void sixColumnsStayInsideTheRow() {
+        assertEquals(6, AppsDrawerNavigation.COLUMNS);
+        assertEquals(3, AppsDrawerNavigation.rows(13));
+        assertEquals(5, AppsDrawerNavigation.move(5, 1, 0, 13));
+        assertEquals(4, AppsDrawerNavigation.move(5, -1, 0, 13));
+        assertEquals(6, AppsDrawerNavigation.move(6, -1, 0, 13));
+        assertEquals(7, AppsDrawerNavigation.move(6, 1, 0, 13));
     }
     @Test public void moveDownKeepsColumnAndClampsToLastItem() {
-        assertEquals(10, AppsDrawerNavigation.move(5, 0, 1, 12)); // row 1 -> row 2, col 0
-        assertEquals(11, AppsDrawerNavigation.move(6, 0, 1, 12)); // row 1 -> row 2, col 1
-        assertEquals(11, AppsDrawerNavigation.move(9, 0, 1, 12)); // col 4 has no row-2 cell: clamps to last item
-        assertEquals(9, AppsDrawerNavigation.move(4, 0, 1, 12));
-        assertEquals(0, AppsDrawerNavigation.move(5, 0, -1, 12));
-        assertEquals(10, AppsDrawerNavigation.move(10, 0, 1, 12)); // already on the last row
+        assertEquals(12, AppsDrawerNavigation.move(6, 0, 1, 14));
+        assertEquals(13, AppsDrawerNavigation.move(7, 0, 1, 14));
+        assertEquals(13, AppsDrawerNavigation.move(11, 0, 1, 14));
+        assertEquals(11, AppsDrawerNavigation.move(5, 0, 1, 14));
+        assertEquals(0, AppsDrawerNavigation.move(6, 0, -1, 14));
+        assertEquals(12, AppsDrawerNavigation.move(12, 0, 1, 14));
     }
     @Test public void topRowMovesOnlyAsFarAsNeeded() {
-        // 20 items = 4 rows, 3 visible. Focus row 3 must scroll to topRow 1; row 2 stays at 1.
-        assertEquals(0, AppsDrawerNavigation.topRow(0, 0, 20));
-        assertEquals(0, AppsDrawerNavigation.topRow(10, 0, 20));
-        assertEquals(1, AppsDrawerNavigation.topRow(15, 0, 20));
-        assertEquals(1, AppsDrawerNavigation.topRow(10, 1, 20));
-        assertEquals(0, AppsDrawerNavigation.topRow(2, 1, 20));
-        assertEquals(0, AppsDrawerNavigation.topRow(5, 0, 12)); // 3 rows fit: never scrolls
+        // 25 items = 5 rows, 3 visible; row boundaries start at 6, 12, 18 and 24.
+        assertEquals(0, AppsDrawerNavigation.topRow(0, 0, 25));
+        assertEquals(0, AppsDrawerNavigation.topRow(12, 0, 25));
+        assertEquals(1, AppsDrawerNavigation.topRow(18, 0, 25));
+        assertEquals(2, AppsDrawerNavigation.topRow(24, 1, 25));
+        assertEquals(1, AppsDrawerNavigation.topRow(12, 1, 25));
+        assertEquals(0, AppsDrawerNavigation.topRow(2, 1, 25));
+        assertEquals(0, AppsDrawerNavigation.topRow(5, 0, 18));
         assertEquals(0, AppsDrawerNavigation.topRow(0, 0, 0));
+    }
+    @Test public void menuReturnUsesIdentityAndRemovalClampsFallback() {
+        assertEquals(0, AppsDrawerNavigation.restoreIndex(List.of("a","b","c"),"a",2));
+        assertEquals(1, AppsDrawerNavigation.restoreIndex(List.of("c","b","a"),"b",2));
+        assertEquals(1, AppsDrawerNavigation.restoreIndex(List.of("a","c"),"b",2));
+        assertEquals(0, AppsDrawerNavigation.restoreIndex(List.of(),"b",5));
     }
     @Test public void emptyListIsSafe() {
         assertEquals(0, AppsDrawerNavigation.move(0, 1, 0, 0));
@@ -49,7 +57,8 @@ public class AppsDrawerNavigationTest {
         Map<String, List<String>> rows = new LinkedHashMap<>();
         rows.put("header", Arrays.asList("search", "top:all", "settings"));
         rows.put("hero", Collections.singletonList("player"));
-        rows.put("apps", Arrays.asList("app:netflix", "app-all"));
+        rows.put("apps", Arrays.asList("app:netflix", "app:twitch"));
+        rows.put("app-tools", Arrays.asList("app-add", "app-all"));
         n.sync(rows);
         // Entry point 1: top shortcut "top:all".
         n.go("header"); n.horizontal(1);
@@ -59,15 +68,15 @@ public class AppsDrawerNavigationTest {
         assertEquals("header", n.getRow());
         assertEquals("top:all", n.getItem());
         // Entry point 2: the "Todos os apps" card.
-        n.go("apps"); n.horizontal(1);
+        n.go("app-tools"); n.horizontal(1);
         assertEquals("app-all", n.getItem());
         n.go("header");
-        n.restore("apps", "app-all");
-        assertEquals("apps", n.getRow());
+        n.restore("app-tools", "app-all");
+        assertEquals("app-tools", n.getRow());
         assertEquals("app-all", n.getItem());
         // A stale origin (tile no longer on the Home) must not move focus anywhere.
         n.restore("apps", "app:removed");
-        assertEquals("apps", n.getRow());
+        assertEquals("app-tools", n.getRow());
         assertEquals("app-all", n.getItem());
         n.restore("nope", "app-all");
         assertEquals("app-all", n.getItem());

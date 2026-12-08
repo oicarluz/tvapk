@@ -19,9 +19,15 @@ package br.com.cajuz.tv;
  * computes the next values.
  */
 final class AppsDrawerNavigation {
-    static final int COLUMNS = 5, VISIBLE_ROWS = 3;
+    static final int COLUMNS = 6, VISIBLE_ROWS = 3;
 
     private AppsDrawerNavigation() {}
+
+    /** Resolve a returning app or folder by identity; following removal, keep the nearest slot. */
+    static int restoreIndex(java.util.List<String> keys, String identity, int fallback) {
+        int index=identity==null?-1:keys.indexOf(identity);
+        return index>=0?index:clampIndex(fallback,keys.size());
+    }
 
     static int rows(int size) {
         if (size <= 0) return 0;

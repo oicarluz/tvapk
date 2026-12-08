@@ -377,6 +377,10 @@ ET.SubElement(sleep,"property",{
 permission="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"
 assert not any(p.get(a("name"))==permission for p in m.findall("uses-permission")), "Upstream now declares the overlay permission"
 m.insert(list(m).index(app),ET.Element("uses-permission",{a("name"):permission}))
+# Allows invoking the system confirmation for a user-selected, non-system app; never silent deletion.
+permission="android.permission.REQUEST_DELETE_PACKAGES"
+if not any(p.get(a("name"))==permission for p in m.findall("uses-permission")):
+    m.insert(list(m).index(app),ET.Element("uses-permission",{a("name"):permission}))
 app.set(a("label"),"Cajuz TV")
 app.set(a("icon"),"@drawable/logo")
 app.set(a("banner"),"@drawable/cajuz_banner")

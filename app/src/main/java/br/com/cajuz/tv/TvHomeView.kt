@@ -3,6 +3,10 @@ package br.com.cajuz.tv
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.net.Uri
+import android.os.UserManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -84,8 +88,10 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
     private var drawerTopRow by mutableIntStateOf(0)
     private var drawerOriginRow=""
     private var drawerOriginItem=""
+    private var drawerLongBySystem=false
     private var drawerPressedAt=0L
     private var drawerPressedIndex=-1
+    private var drawerUninstallInFlight=false
     private val drawerReader=Executors.newSingleThreadExecutor()
     private var drawerGeneration=0
     private var recentsReturnPkg:String?=null
@@ -147,8 +153,16 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         }
     }
     fun beginLibraryLoad(){libraryLoaded=false;startCard=HomeStartCard(ResumePolicy.Action.LOADING);if(searchOpen){searchGeneration++;searchBusy=true};playback.libraryLoading()}
-    fun resume(){if(dead)return;homeActive=true;refreshSleepIndicator();pressedKey=0;searchPressedTarget="";playback.resume();light=CajuzTheme.isLight(activity);maybeReopenRecents();ensureChannel()}
-    fun pause(){if(drawerOpen)closeAppsDrawer();hideControls();homeActive=false;pressedKey=0;clearNumber();remoteHandler.removeCallbacksAndMessages(null);numberFeedback="";playback.pause()}
+    fun resume(){
+        if(dead)return
+        homeActive=true;refreshSleepIndicator();pressedKey=0;searchPressedTarget="";playback.resume();light=CajuzTheme.isLight(activity)
+        if(drawerUninstallInFlight){
+            drawerUninstallInFlight=false
+            if(drawerOpen)loadDrawerItems(preserveFocus=true)
+        }
+        maybeReopenRecents();ensureChannel()
+    }
+    fun pause(){if(drawerOpen&&!drawerUninstallInFlight)closeAppsDrawer();hideControls();homeActive=false;pressedKey=0;clearNumber();remoteHandler.removeCallbacksAndMessages(null);numberFeedback="";playback.pause()}
     fun destroy(){dead=true;pause();searchReader.shutdownNow();shelfReader.shutdownNow();drawerReader.shutdownNow();playback.destroy();compose.disposeComposition();imgCache.evictAll()}
     fun returnTop(){resetNavigation()}
     fun resetForHome(){
@@ -439,7 +453,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         drawerOpen=true;drawerLoading=true
         loadDrawerItems()
     }
-    private fun loadDrawerItems(){
+    private fun loadDrawerItems(preserveFocus:Boolean=false){
         val generation=++drawerGeneration
         val pinPkg=drawerPendingRecentsPkg
         drawerReader.execute{
@@ -460,14 +474,23 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
             remoteHandler.post{
                 if(dead||!drawerOpen||generation!=drawerGeneration)return@post
                 drawerLoading=false
-                drawerRoot=combined;drawerItems=combined;drawerPinned=pinned
-                drawerSelected=AppsDrawerNavigation.clampIndex(drawerSelected,combined.size)
-                drawerTopRow=AppsDrawerNavigation.topRow(drawerSelected,drawerTopRow,combined.size)
+                val oldFolder=drawerFolder.takeIf{preserveFocus}
+                val oldItem=if(preserveFocus)drawerItems.getOrNull(drawerSelected)?.let(::drawerIdentity) else null
+                val oldIndex=drawerSelected
+                val oldFolderIndex=if(oldFolder!=null)drawerRoot.indexOf(oldFolder).coerceAtLeast(0) else oldIndex
+                drawerRoot=combined;drawerPinned=pinned
+                drawerFolder=oldFolder?.let{folder->combined.firstOrNull{it.key==folder.key&&it.kind==HomeApps.FOLDER}}
+                drawerItems=drawerFolder?.children?:combined
+                val folderDisappeared=oldFolder!=null&&drawerFolder==null
+                drawerSelected=AppsDrawerNavigation.restoreIndex(drawerItems.map(::drawerIdentity),oldItem,
+                    if(folderDisappeared)oldFolderIndex else oldIndex)
+                drawerTopRow=AppsDrawerNavigation.topRow(drawerSelected,drawerTopRow,drawerItems.size)
                 if(drawerPendingRecentsPkg!=null)enterRecentsAfterReturn()
             }
         }
     }
     private fun closeAppsDrawer(){
+        drawerUninstallInFlight=false
         if(!drawerOpen)return
         drawerGeneration++;drawerOpen=false;drawerLoading=false;drawerFolder=null;drawerPressedIndex=-1
         drawerPendingRecentsPkg=null
@@ -546,19 +569,20 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
             return true
         }
         if(key==AndroidKey.KEYCODE_DPAD_CENTER||key==AndroidKey.KEYCODE_ENTER||key==AndroidKey.KEYCODE_NUMPAD_ENTER){
-            if(down&&e.repeatCount==0){drawerPressedAt=e.eventTime;drawerPressedIndex=drawerSelected}
+            if(down&&e.repeatCount==0){drawerPressedAt=e.eventTime;drawerPressedIndex=drawerSelected;drawerLongBySystem=false}
+            else if(down&&e.isLongPress&&drawerPressedIndex==drawerSelected)drawerLongBySystem=true
             if(up){
                 val pressed=drawerPressedIndex;drawerPressedIndex=-1
                 if(pressed<0||pressed!=drawerSelected)return true
                 val item=drawerItems.getOrNull(pressed)?:return true
-                activateDrawerItem(item,e.eventTime-drawerPressedAt>=RemoteNavigationPolicy.LONG_OK_MS)
+                activateDrawerItem(item,drawerLongBySystem||e.eventTime-drawerPressedAt>=RemoteNavigationPolicy.LONG_OK_MS)
             }
             return true
         }
         if(key==AndroidKey.KEYCODE_MENU){
             if(up){
                 val item=drawerItems.getOrNull(drawerSelected)
-                if(item!=null&&item.kind!=HomeApps.FOLDER)toggleDrawerPin(item)
+                if(item!=null&&item.kind==HomeApps.APP)showDrawerActions(item)
             }
             return true
         }
@@ -899,11 +923,47 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
             5->{filters.clear();refreshSearch(false)}
         }
     }
+    private fun drawerIdentity(item:HomeApps.Item):String=item.pkg?:item.key?:item.label
+
+    private fun canRequestDrawerUninstall(pkg:String):Boolean{
+        if(pkg==activity.packageName)return false
+        return runCatching{
+            val user=activity.getSystemService(UserManager::class.java)
+            if(user?.hasUserRestriction(UserManager.DISALLOW_UNINSTALL_APPS)==true)return@runCatching false
+            val flags=activity.packageManager.getApplicationInfo(pkg,0).flags
+            flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)==0
+        }.getOrDefault(false)
+    }
+
+    private fun requestDrawerUninstall(pkg:String){
+        if(dead||!drawerOpen||!canRequestDrawerUninstall(pkg))return
+        try{
+            // The Android installer owns the confirmation UI and enforces device policy.
+            drawerUninstallInFlight=true
+            activity.startActivity(Intent(Intent.ACTION_DELETE,Uri.fromParts("package",pkg,null)))
+        }catch(_:RuntimeException){
+            drawerUninstallInFlight=false
+            owner.toast("Desinstalação indisponível")
+        }
+    }
+
+    private fun showDrawerActions(item:HomeApps.Item){
+        val pkg=item.pkg?:return
+        if(dead||!drawerOpen||item.kind!=HomeApps.APP||pkg==activity.packageName)return
+        val actions=mutableListOf(if(drawerPinned.contains(pkg))"Desafixar" else "Fixar")
+        if(canRequestDrawerUninstall(pkg))actions.add("Desinstalar")
+        CajuzDesign.dialog(activity).setTitle(item.label).setItems(actions.toTypedArray()){_,action->
+            when(action){
+                0->if(!dead&&drawerOpen)toggleDrawerPin(item)
+                1->requestDrawerUninstall(pkg)
+            }
+        }.show()
+    }
+
     private fun activateDrawerItem(item:HomeApps.Item,longClick:Boolean){
         if(longClick){
             if(item.key==RecentsList.KEY)enterDrawerFolder(item)
-            else if(item.kind==HomeApps.FOLDER)owner.toast("Pastas são gerenciadas nas configurações")
-            else toggleDrawerPin(item)
+            else if(item.kind==HomeApps.APP)showDrawerActions(item)
         }else if(item.kind==HomeApps.FOLDER)enterDrawerFolder(item)
         else if(HomeApps.open(activity,item,null)){
             if(drawerFolder?.key==RecentsList.KEY){
@@ -976,10 +1036,13 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
             return
         }
         val overlay:(@Composable ()->Unit)?=if(drawerOpen){{
-            val inRecents=drawerFolder?.key==RecentsList.KEY
-            AppsDrawer(drawerItems,drawerFolder?.label,drawerSelected,drawerTopRow,drawerPinned,drawerLoading,::appBanner,
-                helpText=if(inRecents)"OK abre  ·  Voltar volta" else null,
-                emptyText=if(inRecents)"Nenhum aplicativo recente. Abra um app pela Home e ele aparece aqui." else null)
+            AppsDrawer(drawerItems,drawerFolder?.label,drawerSelected,drawerTopRow,drawerPinned,drawerLoading,::appBanner){index,long->
+                drawerItems.getOrNull(index)?.let{item->
+                    drawerSelected=index
+                    drawerTopRow=AppsDrawerNavigation.topRow(index,drawerTopRow,drawerItems.size)
+                    activateDrawerItem(item,long)
+                }
+            }
         }}else if(searchOpen){{
             val picker=filterPicker;val guide=guideChannel
             when{
