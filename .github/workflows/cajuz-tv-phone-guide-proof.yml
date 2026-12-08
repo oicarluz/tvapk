@@ -77,6 +77,11 @@ jobs:
           adb="$ANDROID_HOME/platform-tools/adb"
           pkg=br.com.cajuz.tv
           dev() { timeout --kill-after=4 32 "$adb" -s emulator-5554 "$@"; }
+          assert_absent() {
+            local pattern="$1" file="$2" status
+            test -f "$file"
+            if grep -Eq "$pattern" "$file"; then echo "Unexpected $pattern in $file" >&2; return 1; else status=$?; [[ "$status" == 1 ]]; fi
+          }
           key() { dev shell input keyevent "KEYCODE_$1"; }
           put() { dev shell -T "run-as $pkg tee $1 >/dev/null"; }
           capture() {
@@ -199,13 +204,13 @@ jobs:
           open_guide guide-b
           tap 'Cajuz Fixture A'
           expect browse-a 'Grade sintética A agora'
-          ! grep -Eq 'GET /a/' "$out/media.log"
+          assert_absent 'GET /a/' "$out/media.log"
           dev exec-out run-as "$pkg" cat shared_prefs/cajuz_playback.xml > "$out/playing-while-browsing.xml"
           grep -Fq 'channel:BR:fixture-b.br' "$out/playing-while-browsing.xml"
           # Back is the only navigation key; opening and channel selection above use real touchscreen taps.
           key BACK
           capture after-back-screen
-          ! grep -Fq 'Programação' "$out/after-back-screen.xml"
+          assert_absent 'Programação' "$out/after-back-screen.xml"
           grep -Fq 'Controles do player' "$out/after-back-screen.xml"
           frame after-back-blue blue
           # Probe a neutral touch inside the sheet title; distinguish visual closure from a channel change.
@@ -218,20 +223,20 @@ jobs:
           else
             echo NEUTRAL_TAP_DISMISSED_GUIDE | tee "$out/neutral-tap.result"
           fi
-          ! grep -Eq 'GET /a/' "$out/media.log"
+          assert_absent 'GET /a/' "$out/media.log"
           frame neutral-still-blue blue
           open_guide confirm-start
           tap 'Cajuz Fixture A'
           expect before-second-tap 'Grade sintética A agora'
-          ! grep -Eq 'GET /a/' "$out/media.log"
+          assert_absent 'GET /a/' "$out/media.log"
           tap 'Cajuz Fixture A'
           frame confirmed-red red
           last a
           capture after-tune
-          ! grep -Fq 'Programação' "$out/after-tune.xml"
+          assert_absent 'Programação' "$out/after-tune.xml"
           grep -Eq 'GET /a/' "$out/media.log"
           dev logcat -d -b crash > "$out/crash.txt"
-          ! grep -Fq 'Process: br.com.cajuz.tv' "$out/crash.txt"
+          assert_absent 'Process: br\.com\.cajuz\.tv' "$out/crash.txt"
           echo 'PASS handset touch: options, guide browsing without switching streams, Back to same video, intentional second tap to tune.' | tee "$out/verdict.txt"
           PHONE_TEST
           bash "$RUNNER_TEMP/phone-guide.sh" "$RUNNER_TEMP/phone-guide-evidence"
