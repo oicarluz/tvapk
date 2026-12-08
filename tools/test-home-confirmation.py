@@ -23,6 +23,7 @@ for mode, expected, marker in [
         "cajuzConfirmResolvedHome(adb," + expected) < section.index(marker) < section.index(
         "homeAfter(adb)")
     assert section.count("cmd package set-home-activity") == 1
+    assert '"homeReverted"' not in section[:section.index("cajuzConfirmResolvedHome(adb," + expected)]
     assert "homeHolder(adb)" not in section
 
 harness = r'''
