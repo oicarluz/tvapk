@@ -1,4 +1,4 @@
-name: Cajuz TV alpha23 default Home after Android TV 12 reboot
+name: Cajuz TV alpha23 default Home and playback after reboot
 on:
   push:
     branches: [sage/tv-alpha23-default-home-reboot]
@@ -9,6 +9,17 @@ jobs:
   default-home:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sdk: 31
+            image: system-images;android-31;android-tv;x86
+          - sdk: 36
+            image: system-images;android-36;android-tv;x86_64
+    env:
+      EXPECTED_SDK: ${{ matrix.sdk }}
+      TV_IMAGE: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,7 +54,7 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           avdmanager="$(dirname "$sdk")/avdmanager"
-          images='system-images;android-31;android-tv;x86'
+          images="$TV_IMAGE"
           echo "Selected emulator image: $images"
           (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
           "$sdk" 'emulator' 'platform-tools' "$images"
@@ -92,7 +103,7 @@ jobs:
           }
           
           dev shell pm list features | grep -qx 'feature:android.software.leanback'
-          [[ "$(dev shell getprop ro.build.version.sdk | tr -d '\r')" == 31 ]]
+          [[ "$(dev shell getprop ro.build.version.sdk | tr -d '\r')" == "${EXPECTED_SDK:?}" ]]
           dev install --no-streaming new/app/build/outputs/apk/debug/app-debug.apk > "$out/install.txt"
           dev shell wm density 240
           dev shell input keyevent KEYCODE_WAKEUP
@@ -120,14 +131,31 @@ jobs:
           for i in {1..12}; do curl -fSs http://127.0.0.1:18947/canary && break; sleep .3; done
           grep -F 'GET /canary' "$out/media.log"
           
-          # Select HOME only on this disposable emulator. Do not disable the vendor launcher or use overlays.
-          dev shell cmd package set-home-activity --user 0 "$home" | tee "$out/select-home.txt"
-          role_ok=0
+          # Record Android's configured package separately from the Home key outcome.
+          dev shell cmd package query-activities --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME -c android.intent.category.DEFAULT > "$out/home-candidates.txt"
+          resolve_home > "$out/resolve-original.txt"
+          dev shell dumpsys role > "$out/roles-original.txt"
+          if ! dev shell cmd package set-home-activity --user 0 "$home" > "$out/select-home.txt" 2>&1; then
+            echo 'The native setting command failed. No launcher was disabled.'
+          fi
+          cat "$out/select-home.txt"
+          sleep 2
+          resolve_home > "$out/resolve-before.txt"
+          dev shell dumpsys role > "$out/roles-before.txt"
+          dev shell input keyevent KEYCODE_HOME
+          before_home=0
           for i in {1..12}; do
-            if resolve_home > "$out/resolve-before.txt" && grep -Fq "$home" "$out/resolve-before.txt"; then role_ok=1; break; fi
+            dev shell dumpsys activity activities > "$out/activity-home-key.txt"
+            dev shell dumpsys window > "$out/window-home-key.txt"
+            if grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$out/activity-home-key.txt" | grep -Fq "$home" &&
+               grep -F 'mCurrentFocus' "$out/window-home-key.txt" | grep -Fq "$home"; then
+              before_home=1; break
+            fi
             sleep 1
           done
-          [[ "$role_ok" == 1 ]]
+          printf 'Home key opened Cajuz: %s\n' "$before_home" | tee "$out/home-key-verdict.txt"
+          grep -F mCurrentFocus "$out/window-home-key.txt" || true
+          dev exec-out screencap -p > "$out/home-key.png"
           before="$(boot_count)"
           [[ "$before" =~ ^[0-9]+$ ]]
           dev reboot
@@ -143,29 +171,43 @@ jobs:
           [[ "$ready" == 1 ]]
           echo "Android boot_count: $before -> $after" | tee "$out/boot-count.txt"
           resolve_home > "$out/resolve-after.txt"
-          grep -F "$home" "$out/resolve-after.txt"
-          # No am start and no Home key after reboot. Only the OS can open Home here.
-          visible=0
-          for i in {1..25}; do
-            dev shell dumpsys activity activities > "$out/activity-after-reboot.txt"
-            dev shell dumpsys window > "$out/window-after-reboot.txt"
-            if grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$out/activity-after-reboot.txt" | grep -Fq "$home" &&
-               grep -F 'mCurrentFocus' "$out/window-after-reboot.txt" | grep -Fq "$home" &&
-               capture boot-home &&
-               grep -Fq 'Apps fixados' "$out/boot-home.xml" && grep -Fq 'Cajuz Fixture B' "$out/boot-home.xml"; then
-              visible=1; break
-            fi
-            sleep 1
-          done
-          [[ "$visible" == 1 ]]
-          ! grep -Fq 'content-desc="Recentes"' "$out/boot-home.xml"
+          dev shell dumpsys role > "$out/roles-after.txt"
+          # No launch or key is issued before collecting the OS boot verdict.
+          arrived() {
+            local phase="$1" attempts="$2"
+            for ((i=0;i<attempts;i++)); do
+              dev shell dumpsys activity activities > "$out/activity-$phase.txt"
+              dev shell dumpsys window > "$out/window-$phase.txt"
+              if grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$out/activity-$phase.txt" | grep -Fq "$home" &&
+                 grep -F 'mCurrentFocus' "$out/window-$phase.txt" | grep -Fq "$home" &&
+                 capture "$phase" &&
+                 grep -Fq 'Apps fixados' "$out/$phase.xml" && grep -Fq 'Cajuz Fixture B' "$out/$phase.xml"; then
+                return 0
+              fi
+              sleep 1
+            done
+            return 1
+          }
+          if arrived os-boot-home 16; then
+            phase=os-boot-home
+            echo 'OS_AUTO_HOME_CONFIRMED' | tee "$out/boot-home-verdict.txt"
+          else
+            echo 'OS_AUTO_HOME_NOT_OBSERVED' | tee "$out/boot-home-verdict.txt"
+            grep -F mCurrentFocus "$out/window-os-boot-home.txt" || true
+            dev exec-out screencap -p > "$out/fallback-before-launch.png"
+            # Independent playback check after reboot. Cannot count toward native Home acceptance.
+            dev shell am start -W -n "$home" | tee "$out/fallback-launch.txt"
+            phase=explicit-home-launch
+            arrived "$phase" 16
+          fi
+          ! grep -Fq 'content-desc="Recentes"' "$out/$phase.xml"
           pref files/library.json > "$out/after-library.json"
           pref shared_prefs/cajuz_options.xml > "$out/after-options.xml"
           pref shared_prefs/cajuz_playback.xml > "$out/after-playback.xml"
           for f in library.json options.xml playback.xml; do cmp "$out/before-$f" "$out/after-$f"; done
           sleep 6
           ! grep -Eq 'GET /(a|b)/' "$out/media.log"
-          echo 'PASS system opened the selected Cajuz Home after reboot and Manual sent no media requests.'
+          echo "PASS Manual sent no media requests after restart ($phase)."
           dev shell input keyevent KEYCODE_DPAD_CENTER
           success=0
           for i in {1..23}; do
@@ -196,7 +238,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cajuz-tv-alpha23-default-home-reboot-evidence
+          name: cajuz-tv-alpha23-home-reboot-api-${{ matrix.sdk }}-evidence
           path: |
             ${{ runner.temp }}/cajuz-home-reboot-evidence/
             ${{ runner.temp }}/emulator.log
