@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 80276eba60a7b045859331c8a7b1ee6a3f3e409a
+          ref: 221b3935cc8848a24d46cafb16babf0cddb1c492
           path: new
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -333,6 +333,15 @@ jobs:
           key KEYCODE_DPAD_CENTER
           await_node only-a "$a" selected
           node only-a "$b" absent
+          # Cancellation must preserve the installed app, its cell and visual focus.
+          key KEYCODE_MENU
+          await_node action-cancel Desinstalar
+          tap action-cancel Desinstalar
+          await_node system-cancel "$a"
+          if node system-cancel Cancel; then tap system-cancel Cancel; elif node system-cancel Cancelar; then tap system-cancel Cancelar; else echo 'Cannot identify Android cancellation'; exit 1; fi
+          dev shell pm list packages br.com.cajuz.fixture.a | tr -d '\r' | grep -qx 'package:br.com.cajuz.fixture.a'
+          await_node return-after-cancel "$a" selected
+          echo 'IN_APP_UNINSTALL_CANCEL=REMAINS_INSTALLED_AND_FOCUSED' | tee -a "$out/verdict.txt"
           key KEYCODE_MENU
           await_node action-uninstall Desinstalar
           tap action-uninstall Desinstalar
@@ -346,6 +355,9 @@ jobs:
           done
           test ! -s "$out/fixture-a-packages.txt"
           dev logcat -d -s ActivityTaskManager ActivityManager > "$out/uninstall-lifecycle.txt" || true
+          dev logcat -d -b events | grep -F 'br.com.cajuz.tv' > "$out/uninstall-activity-events.txt" || true
+          dev exec-out run-as "$pkg" cat shared_prefs/settings.xml > "$out/final-synthetic-settings.xml"
+          if grep -F 'br.com.cajuz.fixture.' "$out/final-synthetic-settings.xml"; then echo 'Removed packages remain pinned'; exit 1; fi
           dev shell dumpsys activity activities > "$out/post-uninstall-activities.txt" || true
           if ! await_node empty-recents "Nenhum recente"; then
             dev exec-out screencap -p > "$out/native-uninstall-return.png"
@@ -375,3 +387,4 @@ jobs:
             ${{ runner.temp }}/cajuz-recents-evidence/
             ${{ runner.temp }}/emulator.log
           if-no-files-found: warn
+
