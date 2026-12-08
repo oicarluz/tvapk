@@ -140,12 +140,23 @@ jobs:
           node=hits[0]
           if node.get("selected") == "true" or node.get("focused") == "true":
               sys.exit(0)
+          # The TV Compose Button exports this selection as checked on TV 31/36.
+          # Only use it for the explicit D-pad targets, never a channel's favorite state.
+          if (label in ('Recentes','Todos os apps') or label.startswith('00 Cajuz Fixture ')) and \
+             node.get("checkable") == "true" and node.get("checked") == "true":
+              sys.exit(0)
           im=Image.open(sys.argv[2]).convert('RGB')
           x1,y1,x2,y2=map(int,re.findall(r"\d+",node.attrib["bounds"]))
           # App and folder cards scale 1.06x when focused: the palette's outline
           # appears just outside the layout's upper bound, never in the page fill.
           # Utilities do not scale: sample their inside left edge, at mid-height.
-          light=sum(im.getpixel((1200, 680)))>384
+          root=next(n for n in nodes if n.get('class','').endswith('ComposeView'))
+          left,top,right,bottom=map(int,re.findall(r"\d+",root.attrib['bounds']))
+          sx=min(im.width-1,right-1,left+int((right-left)*.94))
+          sy=min(im.height-1,bottom-1,top+int((bottom-top)*.94))
+          assert sx>=0 and sy>=0,(im.size,root.attrib['bounds'])
+          light=sum(im.getpixel((sx,sy)))>384
+          assert 0<=x1<x2<=im.width and 3<=y1<y2<=im.height,(label,im.size,node.attrib['bounds'])
           def outline(x,y):
               r,g,b=im.getpixel((x,y))
               return max(r,g,b)<=35 and max(r,g,b)-min(r,g,b)<=5 if light else min(r,g,b)>=245
@@ -200,6 +211,8 @@ jobs:
           for letter in a b; do dev install --no-streaming "$RUNNER_TEMP/cajuz-fixture-apps/fixture-$letter.apk" > "$dir/install-$letter.txt"; done
           dev shell wm size 1280x720
           dev shell wm density 240
+          dev shell wm size > "$dir/display.txt"
+          dev shell wm density >> "$dir/display.txt"
           dev shell run-as "$pkg" mkdir -p files shared_prefs
           printf '%s\n' '{"sources":[],"favorites":[],"hidden":[]}' | dev shell -T "run-as $pkg tee files/library.json >/dev/null"
           printf '%s\n' '<map><string name="shelf">br.com.cajuz.fixture.a,br.com.cajuz.fixture.b</string></map>' | dev shell -T "run-as $pkg tee shared_prefs/settings.xml >/dev/null"
@@ -285,7 +298,7 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-recents-evidence"
           printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force
-          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -skin 1280x720 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
           for i in {1..100}; do
             if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
