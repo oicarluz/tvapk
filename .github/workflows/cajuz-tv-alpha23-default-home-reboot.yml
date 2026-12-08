@@ -182,7 +182,7 @@ jobs:
               if grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' "$out/activity-$phase.txt" | grep -Fq "$home" &&
                  window_focused_home "$out/window-$phase.txt" &&
                  capture "$phase" &&
-                 grep -Fq 'Apps fixados' "$out/$phase.xml" && grep -Fq 'Cajuz Fixture B' "$out/$phase.xml"; then
+                 grep -Fq 'Apps fixados' "$out/$phase.xml" && grep -Fq 'content-desc="Continuar assistindo"' "$out/$phase.xml"; then
                 return 0
               fi
               sleep 1
