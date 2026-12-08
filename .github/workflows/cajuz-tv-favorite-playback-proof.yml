@@ -122,7 +122,7 @@ jobs:
           dev shell run-as "$pkg" mkdir -p files shared_prefs
           python3 - <<'PY' | dev shell -T "run-as $pkg tee files/library.json >/dev/null"
           import json
-          channels=[dict(id=f"grid{i}.br",name=f"Canal {i:02d}",group="Fixtures",logo="",url="http://10.0.2.2:18768/fixture{i}.m3u8",country="BR",number=i) for i in range(1,5)]
+          channels=[dict(id=f"grid{i}.br",name=f"Canal {i:02d}",group="Fixtures",logo="",url=f"http://10.0.2.2:18768/fixture{i}.m3u8",country="BR",number=i) for i in range(1,5)]
           print(json.dumps(dict(sources=[dict(id="grid",name="Canal sintético",url="",epg="",enabled=True,channels=channels)],favorites=[f"channel:BR:grid{i}.br" for i in range(1,5)],hidden=[],hiddenGroups=[],hiddenCountries=[],shownChannels=[])))
           PY
           python3 - <<'PY' | dev shell -T "run-as $pkg tee shared_prefs/settings.xml >/dev/null"
