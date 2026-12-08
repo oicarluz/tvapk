@@ -984,7 +984,7 @@ class TvHomeView(private val activity:Activity,private val owner:CajuzHome):Fram
         return false
     }
     @Composable private fun RenderPhone(){
-        val logo:@Composable(String,Modifier)->Unit={url,mod->RemoteImage(url,mod)}
+        val logo: @Composable (String, Modifier) -> Unit = { url, mod -> RemoteImage(url, mod) }
         val overlay:(@Composable ()->Unit)?=when{
             drawerOpen->{{
                 PhoneApps(drawerFolder?.label?:"Todos os apps",drawerItems,drawerLoading,::drawerBack,{ key,long->
