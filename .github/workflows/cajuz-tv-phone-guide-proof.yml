@@ -1,4 +1,4 @@
-name: Cajuz TV alpha25 guide touch proof
+name: Cajuz TV alpha25 library touch proof
 on:
   push:
     branches: [sage/tv-phone-guide-proof]
@@ -63,7 +63,7 @@ jobs:
           done
           tail -35 "$RUNNER_TEMP/emulator.log"
           exit 1
-      - name: Exercise guide with touchscreen and synthetic video
+      - name: Probe library guide hit testing with synthetic video
         run: |
           set -euo pipefail
           command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
@@ -140,7 +140,7 @@ jobs:
           {"sources":[{"id":"fixture","name":"Lista sintética","url":"","epg":"","enabled":true,"channels":[{"id":"fixture-a.br","name":"Cajuz Fixture A","group":"Fixtures","logo":"","url":"http://10.0.2.2:18947/a/index.m3u8","country":"BR"},{"id":"fixture-b.br","name":"Cajuz Fixture B","group":"Fixtures","logo":"","url":"http://10.0.2.2:18947/b/index.m3u8","country":"BR"}]}],"hidden":[],"favorites":["channel:BR:fixture-a.br"],"hiddenGroups":[],"hiddenCountries":[],"shownChannels":[]}
           JSON
           printf '%s\n' '<map><boolean name="seeded" value="true"/><boolean name="ramysSeeded" value="true"/></map>' | put shared_prefs/cajuz_defaults.xml
-          printf '%s\n' '<map><string name="startup">idle</string></map>' | put shared_prefs/cajuz_options.xml
+          printf '%s\n' '<map><string name="startup">preview</string></map>' | put shared_prefs/cajuz_options.xml
           printf '%s\n' '<map><string name="last_channel">fixture|fixture-b.br</string><string name="last_identity">channel:BR:fixture-b.br</string></map>' | put shared_prefs/cajuz_playback.xml
           python3 - <<'PY' | put files/epg-fixture
           import datetime as d
@@ -149,13 +149,13 @@ jobs:
           print('<tv>')
           for ch in 'ab':
            print(f'<channel id="fixture-{ch}.br"><display-name>Fixture {ch}</display-name></channel>')
-           for i in range(5):
+           for i in range(24):
             start=now+d.timedelta(minutes=i*30-5); end=start+d.timedelta(minutes=30)
             title=f'Grade sintética {ch.upper()} '+('agora' if i==0 else f'horário {i}')
             print(f'<programme start="{fmt(start)}" stop="{fmt(end)}" channel="fixture-{ch}.br"><title>{title}</title></programme>')
           print('</tv>')
           PY
-          
+
           media="$RUNNER_TEMP/remote-media"
           for ch in a b; do
             mkdir -p "$media/$ch"
@@ -189,61 +189,92 @@ jobs:
               echo "Not visible: $query" >&2; return 1
           }
           tap() { local x y coords; coords="$(bounds "$1")"; read -r x y <<< "$coords"; dev shell input tap "$x" "$y"; }
+          # Start with the real B preview, not with a play-on-touch placeholder.
           dev shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$pkg/.HomeActivity" | tee "$out/launch.txt"
-          expect home 'Canais'
+          expect preview-home 'Grade sintética B agora'
+          grep -Fq 'text="Canais"' "$out/preview-home.xml"
+          grep -Eq 'GET /b/.*200' "$out/media.log"
+          assert_absent 'GET /a/' "$out/media.log"
+          # The visible preview action supplies bounds for the later no-overlay positive control.
+          read -r px py <<< "$(bounds 'Cajuz Fixture B')"
+          printf '%s %s
+          ' "$px" "$py" > "$out/preview-center.txt"
           tap Canais
-          tap 'Cajuz Fixture B'
-          frame initial-b blue
-          last b
-          open_guide() {
-            tap 'Controles do player'
-            tap 'Opções'
-            tap 'Programação'
-            expect "$1" 'Grade sintética B agora'
+          expect library 'Cajuz Fixture A'
+          longtap() { local x y coords; coords="$(bounds "$1")"; read -r x y <<< "$coords"; dev shell input swipe "$x" "$y" "$x" "$y" 850; }
+          longtap 'Cajuz Fixture A'
+          expect library-context 'Guia do canal'
+          tap 'Guia do canal'
+          expect library-guide 'Grade sintética A agora'
+          assert_absent 'Controles do player' "$out/library-guide.xml"
+          # Test two coordinates in the real preview area: one guide row and one neutral point.
+          read -r gx gy <<< "$(python3 - "$out/preview-home.xml" "$out/library-guide.xml" <<'GEOMETRY'
+          import re,sys,xml.etree.ElementTree as E
+          def box(n):
+              return tuple(map(int,re.findall(r'\d+',n.attrib['bounds'])))
+          home=E.parse(sys.argv[1])
+          guide=E.parse(sys.argv[2])
+          p=next(box(n) for n in home.iter('node') if n.get('content-desc')=='Cajuz Fixture B' and n.get('clickable')=='true')
+          for n in guide.iter('node'):
+              if 'Grade sintética A horário' not in n.get('text','') and 'Grade sintética A agora' not in n.get('text',''):
+                  continue
+              x1,y1,x2,y2=box(n)
+              left,top,right,bottom=max(x1,p[0]),max(y1,p[1]),min(x2,p[2]),min(y2,p[3])
+              if right>left+8 and bottom>top+8:
+                  print((left+right)//2,(top+bottom)//2)
+                  break
+          else:
+              raise RuntimeError('No passive schedule row bounds intersect actual preview bounds')
+          GEOMETRY
+          )"
+          printf 'row %s %s\ncenter %s %s\n' "$gx" "$gy" "$px" "$py" > "$out/probes.txt"
+          probe() {
+            local label="$1" x="$2" y="$3"
+            dev shell input tap "$x" "$y"
+            capture "$label"
+            assert_absent 'GET /a/' "$out/media.log"
+            if grep -Fq 'Controles do player' "$out/$label.xml"; then
+              echo "${label}: PREVIEW_EXPANDED" | tee -a "$out/library-verdict.txt"
+              key BACK
+              expect "${label}-returned" 'Grade sintética A'
+              assert_absent 'Controles do player' "$out/${label}-returned.xml"
+            elif grep -Fq 'Grade sintética A' "$out/$label.xml"; then
+              echo "${label}: GUIDE_STAYED" | tee -a "$out/library-verdict.txt"
+            else
+              echo "Unexpected screen after $label" >&2; return 1
+            fi
           }
-          open_guide guide-b
-          tap 'Cajuz Fixture A'
-          expect browse-a 'Grade sintética A agora'
+          probe over-row "$gx" "$gy"
+          probe over-preview-center "$px" "$py"
+          dev shell input swipe 520 705 520 270 450
+          capture library-after-scroll
+          assert_absent 'Controles do player' "$out/library-after-scroll.xml"
+          grep -Fq 'Grade sintética A horário' "$out/library-after-scroll.xml"
+          python3 - "$out/library-guide.xml" "$out/library-after-scroll.xml" <<'SCROLL'
+          import re,sys,xml.etree.ElementTree as E
+          def rows(p): return [n.attrib['text'] for n in E.parse(p).iter('node') if re.search(r'Grade sintética A (agora|horário)',n.get('text',''))]
+          before,after=map(rows,sys.argv[1:])
+          assert before and after and before!=after, (before,after)
+          SCROLL
+          tap Voltar
+          expect library-guide-closed 'Cajuz Fixture A'
+          grep -Fq 'text="Canais"' "$out/library-guide-closed.xml"
+          assert_absent 'Grade sintética A' "$out/library-guide-closed.xml"
+          tap Voltar
+          expect library-back-home 'Grade sintética B agora'
+          dev shell input tap "$px" "$py"
+          expect library-positive-control 'Controles do player'
           assert_absent 'GET /a/' "$out/media.log"
-          dev exec-out run-as "$pkg" cat shared_prefs/cajuz_playback.xml > "$out/playing-while-browsing.xml"
-          grep -Fq 'channel:BR:fixture-b.br' "$out/playing-while-browsing.xml"
-          # Back is the only navigation key; opening and channel selection above use real touchscreen taps.
-          key BACK
-          capture after-back-screen
-          assert_absent 'Programação' "$out/after-back-screen.xml"
-          grep -Fq 'Controles do player' "$out/after-back-screen.xml"
-          frame after-back-blue blue
-          # Probe a neutral touch inside the sheet title; distinguish visual closure from a channel change.
-          open_guide neutral-before
-          tap 'Programação'
-          capture neutral-after
-          if grep -Fq 'Grade sintética B agora' "$out/neutral-after.xml"; then
-            echo NEUTRAL_TAP_KEPT_GUIDE | tee "$out/neutral-tap.result"
-            key BACK
-          else
-            echo NEUTRAL_TAP_DISMISSED_GUIDE | tee "$out/neutral-tap.result"
-          fi
-          assert_absent 'GET /a/' "$out/media.log"
-          frame neutral-still-blue blue
-          open_guide confirm-start
-          tap 'Cajuz Fixture A'
-          expect before-second-tap 'Grade sintética A agora'
-          assert_absent 'GET /a/' "$out/media.log"
-          tap 'Cajuz Fixture A'
-          frame confirmed-red red
-          last a
-          capture after-tune
-          assert_absent 'Programação' "$out/after-tune.xml"
-          grep -Eq 'GET /a/' "$out/media.log"
+          last b
           dev logcat -d -b crash > "$out/crash.txt"
           assert_absent 'Process: br\.com\.cajuz\.tv' "$out/crash.txt"
-          echo 'PASS handset touch: options, guide browsing without switching streams, Back to same video, intentional second tap to tune.' | tee "$out/verdict.txt"
+          echo 'PASS: scroll, close guide and library, and same Home preview coordinate expands when unobstructed.' | tee -a "$out/library-verdict.txt"
           PHONE_TEST
           bash "$RUNNER_TEMP/phone-guide.sh" "$RUNNER_TEMP/phone-guide-evidence"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cajuz-phone-guide-touch-evidence
+          name: cajuz-phone-library-touch-evidence
           path: |
             ${{ runner.temp }}/phone-guide-evidence/
             ${{ runner.temp }}/emulator.log
