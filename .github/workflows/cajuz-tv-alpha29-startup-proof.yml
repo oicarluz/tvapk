@@ -1,0 +1,313 @@
+name: Cajuz TV alpha29 cold-start channel proof
+on:
+  push:
+    branches: [sage/tv-alpha29-startup-proof]
+    paths: [.github/workflows/cajuz-tv-alpha29-startup-proof.yml]
+permissions:
+  contents: read
+jobs:
+  recents:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 66ce9f8757e559a475d6f85152271716119c5746
+          path: new
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: eb943afe0b713b2b947c096ee1e7ff0ee0430a40
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Assemble untouched alpha29 debug for startup proof
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          "$sdk" 'build-tools;35.0.0' 'platforms;android-35'
+          for project in new; do
+            (cd "$project"
+             python3 tools/prepare-launcher.py ../upstream
+             gradle :app:assembleDebug --stacktrace)
+          done
+          cat > "$RUNNER_TEMP/player-return.sh" <<'PLAYER_FIXTURE'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          : "${GITHUB_ACTIONS:?Only run on the disposable Android TV CI emulator}"
+          out="$1"
+          adb="$ANDROID_HOME/platform-tools/adb"
+          pkg=br.com.cajuz.tv
+          dev() { timeout --kill-after=2 18 "$adb" -s emulator-5554 "$@"; }
+          key() { dev shell input keyevent "$@"; }
+          capture() {
+            dev exec-out screencap -p > "$out/$1.png"
+            dev shell rm -f /data/local/tmp/cajuz-player-ui.xml
+            dev shell uiautomator dump /data/local/tmp/cajuz-player-ui.xml >/dev/null
+            dev exec-out cat /data/local/tmp/cajuz-player-ui.xml > "$out/$1.xml"
+          }
+          has() {
+            python3 - "$out/$1.xml" "$2" <<'PY_UI'
+          from xml.etree import ElementTree as ET
+          import sys
+          assert any(n.get('package')=='br.com.cajuz.tv' and n.get('text')==sys.argv[2]
+                     for n in ET.parse(sys.argv[1]).iter('node'))
+          PY_UI
+          }
+          wait_home() {
+            for ((attempt=0;attempt<10;attempt++)); do
+              if capture "$1" && has "$1" 'Todos os apps' && has "$1" 'Continuar assistindo'; then return 0; fi
+              sleep 1
+            done
+            echo 'Home with one-OK continuation was not observed.'
+            return 1
+          }
+          wait_library() {
+            for ((attempt=0;attempt<10;attempt++)); do
+              if capture "$1" && has "$1" 'Cajuz Fixture A' && has "$1" 'Cajuz Fixture B' && ! has "$1" 'Todos os apps' 2>/dev/null; then return 0; fi
+              sleep 1
+            done
+            echo 'The two test channels did not appear in Library.'
+            return 1
+          }
+          identity() {
+            dev shell run-as "$pkg" cat shared_prefs/cajuz_playback.xml > "$out/$1-playback.xml"
+            python3 - "$out/$1-playback.xml" "$2" <<'PY_PREF'
+          from xml.etree import ElementTree as ET
+          import sys
+          actual=ET.parse(sys.argv[1]).find("./string[@name='last_identity']")
+          assert actual is not None and actual.text=='channel:BR:fixture-'+sys.argv[2].lower()+'.br', (sys.argv,actual.text if actual is not None else None)
+          PY_PREF
+          }
+          full_color() {
+            local phase="$1" letter="$2" channel
+            channel=0; [[ "$letter" == B ]] && channel=2
+            for ((attempt=0;attempt<16;attempt++)); do
+              dev exec-out screencap -p > "$out/$phase.png"
+              ffmpeg -hide_banner -loglevel error -i "$out/$phase.png" -vf 'scale=6:6:flags=area' -pix_fmt rgb24 -f rawvideo -y "$out/$phase-color.rgb" 2>/dev/null || true
+              if python3 - "$out/$phase-color.rgb" "$channel" <<'PY_COLOR'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1])
+          if not p.is_file():
+              raise SystemExit(1)
+          data=p.read_bytes()
+          c=int(sys.argv[2])
+          samples=[data[i:i+3] for i in range(0,len(data),3)]
+          strong=[rgb for rgb in samples if len(rgb)==3 and rgb[c]>105 and rgb[c]>=max(rgb[i] for i in range(3) if i!=c)+65]
+          raise SystemExit(0 if len(samples)==36 and len(strong)>=27 else 1)
+          PY_COLOR
+              then
+                if identity "$phase" "$letter" 2>/dev/null; then
+                  echo "PASS: fixture $letter decoded in fullscreen and became the last ready channel ($phase)."
+                  return 0
+                fi
+              fi
+              sleep 1
+            done
+            echo "Fixture $letter never produced its expected fullscreen color ($phase)."
+            return 1
+          }
+          wait_screen() {
+            local phase="$1" a="$2" b="$3"
+            for ((i=0;i<12;i++)); do
+              if capture "$phase" && has "$phase" "$a" && has "$phase" "$b"; then return 0; fi
+              sleep 1
+            done
+            echo "Expected screen not observed ($phase): $a / $b"
+            return 1
+          }
+          no_media() {
+            if grep -qE 'GET /[ab]/index\.m3u8' "$out/hls-server.log"; then
+              echo "Media requested without confirmation ($1)."
+              return 1
+            fi
+          }
+          playlist_count() {
+            { grep -E 'GET /b/index[.]m3u8 HTTP/.*" 200 ' "$out/hls-server.log" || true; } | wc -l
+          }
+          seed() {
+            local mode="$1"
+            dev shell am force-stop "$pkg"
+            dev shell run-as "$pkg" mkdir -p files shared_prefs
+            cat <<'DATA' | dev shell -T "run-as $pkg tee files/library.json >/dev/null"
+          {"sources":[{"id":"fixture","name":"Lista sintética Cajuz","url":"","epg":"","enabled":true,"channels":[{"id":"fixture-a.br","name":"Cajuz Fixture A","group":"Fixtures","logo":"","url":"http://10.0.2.2:18947/a/index.m3u8","country":"BR"},{"id":"fixture-b.br","name":"Cajuz Fixture B","group":"Fixtures","logo":"","url":"http://10.0.2.2:18947/b/index.m3u8","country":"BR"}]}],"hidden":[],"favorites":["channel:BR:fixture-a.br"],"hiddenGroups":[],"hiddenCountries":[],"shownChannels":[]}
+          DATA
+            cat <<'DATA' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_playback.xml >/dev/null"
+          <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+          <map><string name="last_channel">fixture|fixture-b.br</string><string name="last_identity">channel:BR:fixture-b.br</string></map>
+          DATA
+            cat <<'DATA' | dev shell -T "run-as $pkg tee shared_prefs/cajuz_defaults.xml >/dev/null"
+          <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+          <map><boolean name="seeded" value="true"/><boolean name="ramysSeeded" value="true"/></map>
+          DATA
+            if [[ "$mode" == default ]]; then
+              dev shell run-as "$pkg" rm -f shared_prefs/cajuz_options.xml
+            else
+              printf '<?xml version="1.0" encoding="utf-8"?><map><string name="startup">%s</string></map>\n' "$mode" |
+                dev shell -T "run-as $pkg tee shared_prefs/cajuz_options.xml >/dev/null"
+            fi
+            baseline="$(playlist_count)"
+            dev shell am start -W -n "$pkg/.HomeActivity" | tee "$out/$mode-launch.txt"
+            grep -F 'Status: ok' "$out/$mode-launch.txt"
+          }
+          preview_color() {
+            local phase="$1"
+            for ((attempt=0;attempt<14;attempt++)); do
+              capture "$phase" || continue
+              has "$phase" 'Todos os apps' 2>/dev/null || continue
+              ffmpeg -hide_banner -loglevel error -i "$out/$phase.png" -vf 'scale=32:18:flags=area' -pix_fmt rgb24 -f rawvideo -y "$out/$phase-color.rgb"
+              if python3 - "$out/$phase-color.rgb" <<'PY_PREVIEW'
+          from pathlib import Path
+          import sys
+          data=Path(sys.argv[1]).read_bytes()
+          pts={(q%32,q//32) for q,(r,g,b) in enumerate(zip(data[0::3],data[1::3],data[2::3]))
+               if b>105 and b>=max(r,g)+65}
+          # A solid 4x3 interior patch proves decoded blue video, not a blue icon.
+          assert any(all((x+i,y+j) in pts for i in range(4) for j in range(3))
+                     for x,y in pts)
+          PY_PREVIEW
+              then
+                return 0
+              fi
+              sleep 1
+            done
+            return 1
+          }
+          seed default
+          wait_home default-before-ok
+          sleep 2
+          no_media default-before-ok
+          identity default-before-ok B
+          key KEYCODE_DPAD_CENTER
+          full_color default-after-ok B
+          [[ "$(playlist_count)" -gt "$baseline" ]]
+          echo 'CAJUZ_COLD_CONFIRM_PASS: untouched startup preference did not request media before OK; OK decoded the saved channel B fullscreen.'
+          seed preview
+          preview_color preview-auto
+          [[ "$(playlist_count)" -gt "$baseline" ]]
+          identity preview-auto B
+          echo 'CAJUZ_COLD_PREVIEW_PASS: explicit preview decoded the saved channel B while the Home remained visible, without input.'
+          seed fullscreen
+          full_color fullscreen-auto B
+          [[ "$(playlist_count)" -gt "$baseline" ]]
+          echo 'CAJUZ_COLD_FULLSCREEN_PASS: explicit fullscreen decoded the saved channel B fullscreen, without input.'
+          if grep -Eq 'GET /a/index[.]m3u8' "$out/hls-server.log"; then
+            echo 'Startup should never request favorite A when saved B exists.'
+            exit 1
+          fi
+          PLAYER_FIXTURE
+      - name: Verify startup modes before and after playback starts
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          avdmanager="$(dirname "$sdk")/avdmanager"
+          images='system-images;android-36;android-tv;x86_64'
+          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
+          "$sdk" 'emulator' 'platform-tools' "$images"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-recents-evidence"
+          device_args=()
+          if "$avdmanager" list device -c | grep -Fxq tv_720p; then device_args+=(--device tv_720p); fi
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force "${device_args[@]}"
+          config="$ANDROID_AVD_HOME/cajuz_tv_fixture.avd/config.ini"
+          sed -i -E '/^(hw\.lcd\.(width|height|density)|hw\.initialOrientation|skin\.(name|path))=/d' "$config"
+          printf '%s\n' 'hw.lcd.width=1280' 'hw.lcd.height=720' 'hw.lcd.density=213' 'hw.initialOrientation=landscape' 'skin.name=1280x720' 'skin.path=1280x720' >> "$config"
+          # Let adb provision its runner-local key before the emulator reads the public key.
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$adb" start-server
+          test -s "$HOME/.android/adbkey.pub"
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -skin 1280x720 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          booted=0
+          for i in {1..100}; do
+            if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
+               [[ "$(timeout 10 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] &&
+               timeout 15 "$adb" -s emulator-5554 shell pm list features > "$RUNNER_TEMP/atv-features" 2>/dev/null &&
+               grep -qx 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"; then
+              echo 'Android TV ready: ADB online, boot complete, Leanback present.'
+              booted=1
+              break
+            fi
+            sleep 3
+          done
+          if ((booted!=1)); then
+            "$adb" devices -l || true
+            tail -35 "$RUNNER_TEMP/emulator.log"
+            exit 1
+          fi
+          pkg=br.com.cajuz.tv
+          cmp="$pkg/.HomeActivity"
+          dev() { timeout --kill-after=5s 45 "$adb" -s emulator-5554 "$@"; }
+          trap 'rc=$?; echo "Smoke failed at line $LINENO (exit $rc)"; timeout 8 "$adb" devices -l || true; tail -25 "$RUNNER_TEMP/emulator.log" || true; exit "$rc"' ERR
+          # The TV image briefly reconnects ADB while finishing first boot.
+          # Do not mutate package state until the transport has remained live.
+          stable=0
+          for tries in {1..30}; do
+            probe="$(timeout 6 "$adb" -s emulator-5554 shell 'getprop ro.build.version.sdk; getprop sys.boot_completed; wm size' 2>/dev/null | tr -d '\r' || true)"
+            if grep -qx '36' <<< "$probe" && grep -qx '1' <<< "$probe" && grep -Fq 'Physical size: 1280x720' <<< "$probe"; then
+              stable=$((stable+1))
+              if ((stable>=4)); then echo "$probe"; break; fi
+            else
+              stable=0
+            fi
+            sleep 3
+          done
+          if ((stable<4)); then echo 'Android TV transport did not stabilize before fixtures'; exit 1; fi
+          for anim in window_animation_scale transition_animation_scale animator_duration_scale; do dev shell settings put global "$anim" 0; done
+          install_tv() {
+            local source="$1" name="$2" how="${3:-}"
+            local local_apk="/data/local/tmp/cajuz-$name.apk"
+            dev push "$source" "$local_apk"
+            if [[ "$how" == -r ]]; then
+              timeout --kill-after=5s 190 "$adb" -s emulator-5554 shell pm install -r "$local_apk"
+            else
+              timeout --kill-after=5s 190 "$adb" -s emulator-5554 shell pm install "$local_apk"
+            fi
+          }
+          evidence="$RUNNER_TEMP/cajuz-recents-evidence"
+          install_tv new/app/build/outputs/apk/debug/app-debug.apk alpha29 | tee "$evidence/install-alpha29.txt"
+          grep -qx Success <(tr -d '\r' < "$evidence/install-alpha29.txt")
+          dev shell dumpsys package "$pkg" | tr -d '\r' | grep -E 'versionCode=60([[:space:]]|$)'
+          dev logcat -c
+          # Generate and serve local color bars; no external stream, account or production list.
+          command -v ffmpeg
+          mkdir -p "$RUNNER_TEMP/cajuz-media/a" "$RUNNER_TEMP/cajuz-media/b"
+          for ch in a b; do
+            color=red; [[ "$ch" == b ]] && color=blue
+            ffmpeg -hide_banner -loglevel error -y -f lavfi -i "color=c=$color:s=640x360:r=12" -t 180 \
+              -c:v libx264 -threads 2 -preset ultrafast -pix_fmt yuv420p -g 48 -sc_threshold 0 -an \
+              -f hls -hls_time 4 -hls_list_size 0 -hls_playlist_type vod \
+              -hls_segment_filename "$RUNNER_TEMP/cajuz-media/$ch/seg%d.ts" "$RUNNER_TEMP/cajuz-media/$ch/index.m3u8"
+          done
+          python3 -m http.server 18947 --bind 127.0.0.1 --directory "$RUNNER_TEMP/cajuz-media" > "$evidence/hls-server.log" 2>&1 &
+          media_pid=$!
+          trap 'kill "$media_pid" 2>/dev/null || true' EXIT
+          curl --retry 4 --retry-connrefused -fsSI 'http://127.0.0.1:18947/a/index.m3u8' > "$evidence/server-probe.m3u8"
+          echo "=== Exercise confirm, preview and fullscreen on the isolated TV ==="
+          status=0
+          bash "$RUNNER_TEMP/player-return.sh" "$RUNNER_TEMP/cajuz-recents-evidence" || status=$?
+          dev shell dumpsys window > "$evidence/window-after-remote.txt" || true
+          dev shell dumpsys activity activities > "$evidence/activities-after-remote.txt" || true
+          dev logcat -b crash -d > "$evidence/crash-buffer.txt" || true
+          dev logcat -b events -d -t 500 > "$evidence/event-buffer.txt" || true
+          if grep -F "Process: $pkg" "$evidence/crash-buffer.txt"; then exit 1; fi
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cajuz-tv-cold-start-valid-evidence
+          path: |
+            ${{ runner.temp }}/cajuz-recents-evidence/
+            ${{ runner.temp }}/emulator.log
+            new/app/build/test-results/testDebugUnitTest/
