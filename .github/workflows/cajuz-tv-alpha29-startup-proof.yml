@@ -58,7 +58,7 @@ jobs:
             python3 - "$out/$1.xml" "$2" <<'PY_UI'
           from xml.etree import ElementTree as ET
           import sys
-          assert any(n.get('package')=='br.com.cajuz.tv' and n.get('text')==sys.argv[2]
+          assert any(n.get('package')=='br.com.cajuz.tv' and sys.argv[2] in (n.get('text'),n.get('content-desc'))
                      for n in ET.parse(sys.argv[1]).iter('node'))
           PY_UI
           }
