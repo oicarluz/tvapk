@@ -205,6 +205,15 @@ jobs:
             exit 1
           fi
           PLAYER_FIXTURE
+      - name: Prepare tools for synthetic video and pixel assertions
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -hide_banner -encoders > "$RUNNER_TEMP/cajuz-ffmpeg-encoders.txt" 2>&1
+          grep -w libx264 "$RUNNER_TEMP/cajuz-ffmpeg-encoders.txt"
       - name: Verify startup modes before and after playback starts
         run: |
           set -euo pipefail
