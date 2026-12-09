@@ -2,7 +2,7 @@ name: Cajuz TV alpha30 independent channel pane
 on:
   push:
     branches: [sage/tv-home-channels]
-    paths: [.github/workflows/cajuz-tv-alpha30-home-channels.yml]
+    paths: [.github/workflows/cajuz-tv-alpha30-home-channels.yml, 'app/**', 'tools/ci/**']
 permissions:
   contents: read
 jobs:
