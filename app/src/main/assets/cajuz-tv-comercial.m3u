@@ -1,0 +1,55 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="AratuOn.br@SD" tvg-country="BR" tvg-logo="https://i.imgur.com/Ht4jCab.png" group-title="Brasil",Aratu On
+https://cdn.live.br1.jmvstream.com/w/LVW-9359/LVW9359_XSyReL0QVf/playlist.m3u8
+#EXTINF:-1 tvg-id="ConectaMaisTV.br@SD" tvg-country="BR" tvg-logo="https://i.imgur.com/qHwTWlz.png" group-title="Brasil",Conecta Mais TV
+https://adylnet.streampool.net/10324/live/hls/Conecta/index.m3u8
+#EXTINF:-1 tvg-id="CNNBrasil.br@SD" tvg-country="BR" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/5/5f/CNN_Brasil.svg/960px-CNN_Brasil.svg.png" group-title="Brasil",CNN Brasil
+https://d25usgadhphvwi.cloudfront.net/hls/main.m3u8
+#EXTINF:-1 tvg-id="MyTimeMovieNetwork.br@SD" tvg-country="BR" tvg-logo="https://i.imgur.com/aiGQtzI.png" group-title="Brasil",MyTime Movie Network
+https://appletree-mytime-samsungbrazil.amagi.tv/playlist.m3u8
+#EXTINF:-1 tvg-id="NTV.br@SD" tvg-country="BR" tvg-logo="https://i.imgur.com/n79nkVC.png" group-title="Brasil",NTV
+https://cdn.livespanel.com/nossatv/nossatv/playlist.m3u8
+#EXTINF:-1 tvg-id="ODiaTV.br@SD" tvg-country="BR" tvg-logo="https://i.imgur.com/1LUbAVP.png" group-title="Brasil",O Dia TV
+https://6836041ea1117.streamlock.net/tvodia/tvodia/playlist.m3u8
+#EXTINF:-1 tvg-id="RBATV.br@SD" tvg-country="BR" tvg-logo="https://i.imgur.com/ZWFxlU1.png" group-title="Brasil",RBA TV
+https://cdn.live.br1.jmvstream.com/w/LVW-15748/LVW15748_Yed7yzLuRC/playlist.m3u8
+#EXTINF:-1 tvg-id="Record.br" tvg-country="BR" tvg-logo="" group-title="Brasil",Record
+https://cdn.jmvstream.com/w/LVW-10842/LVW10842_513N26MDBL/chunklist.m3u8
+#EXTINF:-1 tvg-id="RecordNews.br" tvg-country="BR" tvg-logo="" group-title="Brasil",Record News
+https://rnw-rn.otteravision.com/rnw/rn/rnw_rn.m3u8
+#EXTINF:-1 tvg-id="RedeBrasil.br@SD" tvg-country="BR" tvg-logo="https://i.imgur.com/TXJKwzZ.png" group-title="Brasil",Rede Brasil
+https://redebrasil.nuvemplay.live/hls/stream.m3u8
+#EXTINF:-1 tvg-id="RedeTVMais.br@SD" tvg-country="BR" tvg-logo="https://i.ibb.co/F0Tm2WP/2103f4c07b851d64b4c96955765a9a95.png" group-title="Brasil",RedeTV! Mais
+https://cdn.live.br1.jmvstream.com/webtv/AVJ-15235/playlist/playlist.m3u8
+#EXTINF:-1 tvg-id="RedeTVParana.br@SD" tvg-country="BR" tvg-logo="https://i.imgur.com/D8R0Af4.png" group-title="Brasil",RedeTV! Paraná
+https://tv01.zas.media:1936/redetvparana/redetvparana/playlist.m3u8
+#EXTINF:-1 tvg-id="SBTNews.br@SD" tvg-country="BR" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/4/42/SBT_News_2025.svg" group-title="Brasil",SBT News
+https://dai.google.com/linear/hls/event/1XSOdtQ0SH2G8OEmEfGgjQ/master.m3u8
+#EXTINF:-1 tvg-id="TimesBrasil.br@SD" tvg-country="BR" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/b/bc/Times_Brasil_CNBC_logo_2025.svg/960px-Times_Brasil_CNBC_logo_2025.svg.png" group-title="Brasil",Times Brasil
+https://ssai2-ads.api.leiniao.com/global-adinsertion-api/hls/live/v2/21fdb6dd7491406bba86497a24390a25/playlist.m3u8
+#EXTINF:-1 tvg-id="TVArapuan.br@SD" tvg-country="BR" tvg-logo="https://i.imgur.com/3395A2h.png" group-title="Brasil",TV Arapuan
+https://5b7f3c45ab7c2.streamlock.net/arapuan/ngrp:arapuan_all/playlist.m3u8
+#EXTINF:-1 tvg-id="TVBrusque.br@SD" tvg-country="BR" tvg-logo="https://i.imgur.com/J2EAZPS.png" group-title="Brasil",TV Brusque
+https://5ad482a77183d.streamlock.net/rodrigotvbrusque.com.br/5d880199c902eb4a1e8df00d/playlist.m3u8
+#EXTINF:-1 tvg-id="TVPassoFundo.br@SD" tvg-country="BR" tvg-logo="https://i.imgur.com/QFE6TiV.png" group-title="Brasil",TV Passo Fundo
+https://5a57bda70564a.streamlock.net/tvpasso/tvpasso.sdp/playlist.m3u8
+#EXTINF:-1 tvg-id="VEJAPlusTV.br@HD" tvg-country="BR" tvg-logo="https://i.imgur.com/n0pxHo4.png" group-title="Brasil",VEJA+ TV
+https://gpa-vja.otteravision.com/gpa/vja/vja.m3u8
+#EXTINF:-1 tvg-id="AmericaTV.ar@SD" tvg-country="AR" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Am%C3%A9rica_TV_%28Nuevo_logo_Junio_2020%29.png/500px-Am%C3%A9rica_TV_%28Nuevo_logo_Junio_2020%29.png" group-title="Argentina",América TV
+https://prepublish.f.qaotic.net/a07/americahls-100056/playlist_720p.m3u8
+#EXTINF:-1 tvg-id="Canal26.ar@SD" tvg-country="AR" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/Canal_26_logo_%282022%29.svg/500px-Canal_26_logo_%282022%29.svg.png" group-title="Argentina",Canal 26
+https://stream-gtlc.telecentro.net.ar/hls/canal26hls/main.m3u8
+#EXTINF:-1 tvg-id="ElTrece.ar@SD" tvg-country="AR" tvg-logo="https://i.imgur.com/TrgBAdA.png" group-title="Argentina",eltrece
+https://livetrx01.vodgc.net/eltrecetv/index.m3u8
+#EXTINF:-1 tvg-id="NETTV.ar" tvg-country="AR" tvg-logo="" group-title="Argentina",NET TV
+https://unlimited1-us.dps.live/nettv/nettv.smil/playlist.m3u8
+#EXTINF:-1 tvg-id="LasEstrellas.mx@SD" tvg-country="MX" tvg-logo="https://i.imgur.com/g5ShxZ7.png" group-title="México",Las Estrellas
+https://channel01-onlymex.akamaized.net/hls/live/2022749/event01/index.m3u8
+#EXTINF:-1 tvg-id="MultimediosMonterrey.mx@SD" tvg-country="MX" tvg-logo="https://i.imgur.com/4IGzNdq.png" group-title="México",Canal 6 · Multimedios
+https://mdstrm.com/live-stream-playlist/57b4dbf5dbbfc8f16bb63ce1.m3u8
+#EXTINF:-1 tvg-id="AztecaUno.mx@Plus1" tvg-country="MX" tvg-logo="https://i.imgur.com/rRxgBtI.png" group-title="México",Azteca Uno
+https://azt-oo.otteravision.com/out/v1/da53d7d388be437e92bf8f464018eb48/index.m3u8
+#EXTINF:-1 tvg-id="ImagenTV.mx@SD" tvg-country="MX" tvg-logo="https://i.imgur.com/lKrRvtS.png" group-title="México",Imagen TV
+https://igd-it-runtime.otteravision.com/igd/it/it.m3u8
+#EXTINF:-1 tvg-id="ADN40.mx@SD" tvg-country="MX" tvg-logo="https://i.imgur.com/Og17U9N.png" group-title="México",adn Noticias
+https://mdstrm.com/live-stream-playlist/60b578b060947317de7b57ac.m3u8

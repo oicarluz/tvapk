@@ -48,6 +48,13 @@ dev push new/app/build/outputs/apk/debug/app-debug.apk /data/local/tmp/cajuz-alp
 timeout 150 "$adb" -s emulator-5554 shell pm install /data/local/tmp/cajuz-alpha30.apk | tee "$out/install.txt"
 grep -qx 'Success' <(tr -d '\r' < "$out/install.txt")
 dev shell dumpsys package "$pkg" | tr -d '\r' | grep -E 'versionCode=61([[:space:]]|$)'
+dev push new/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk /data/local/tmp/cajuz-catalog-test.apk
+timeout 150 "$adb" -s emulator-5554 shell pm install -t /data/local/tmp/cajuz-catalog-test.apk | tee "$out/catalog-install.txt"
+grep -qx 'Success' <(tr -d '\r' < "$out/catalog-install.txt")
+dev shell am instrument -w -e catalogOnly true "$pkg.test/br.com.cajuz.tv.FavoriteSyncLanProof" | tee "$out/catalog-proof.txt"
+grep -q '^CAJUZ_COMMERCIAL_CATALOG_PASS:' "$out/catalog-proof.txt"
+dev shell pm clear "$pkg" | tee "$out/fixture-reset.txt"
+grep -qx 'Success' <(tr -d '\r' < "$out/fixture-reset.txt")
 dev shell run-as "$pkg" mkdir -p files shared_prefs
 python3 - <<'PY' | dev shell -T "run-as $pkg tee files/library.json >/dev/null"
 import json
@@ -79,7 +86,7 @@ expect held-right "$ARROW"
 node held-right "$SEARCH" missing
 key KEYCODE_DPAD_RIGHT
 expect search "$SEARCH"
-node search 'Buscar'
+node search 'Buscar por nome ou número'
 key KEYCODE_BACK
 expect restore-favorite "$ARROW"
 node restore-favorite 'Canal teste 003'

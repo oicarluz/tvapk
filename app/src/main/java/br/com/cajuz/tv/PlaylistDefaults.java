@@ -5,57 +5,65 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.zip.GZIPInputStream;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Replaces the stock Global playlist, not the user's other sources. */
+/** Updates bundled lists without replacing sources the owner imported separately. */
 final class PlaylistDefaults {
-    static final String LEGACY_URL="https://iptv-org.github.io/iptv/index.m3u";
-    static final String LABEL="CAJUZ · Português, Espanhol e EUA";
-    static final String DEFAULT_ID="iptv-org-global"; // Retain existing references on upgrades.
-    static final String ASSET="cajuz-tv-recorte.m3u.gz.b64";
-    private static boolean legacy(JSONObject source) {
-        try {
-            java.net.URI u=java.net.URI.create(source.optString("url").trim());
-            return "iptv-org.github.io".equalsIgnoreCase(u.getHost()) &&
-                "/iptv/index.m3u".equalsIgnoreCase(u.getPath()) &&
-                ("https".equalsIgnoreCase(u.getScheme()) || "http".equalsIgnoreCase(u.getScheme()));
-        } catch(IllegalArgumentException e){return false;}
+    static final String LABEL="CAJUZ · Brasil, Argentina e México";
+    static final String DEFAULT_ID="cajuz-commercial-ar-br-mx-v1";
+    static final String ASSET="cajuz-tv-comercial.m3u";
+
+    private static boolean obsolete(JSONObject source) {
+        String id=source.optString("id");
+        String url=source.optString("url").trim();
+        if(url.isEmpty())return "iptv-org-global".equals(id)||"cajuz-pt-es-us".equals(id);
+        try{
+            java.net.URI u=java.net.URI.create(url);
+            String host=u.getHost(), path=u.getPath();
+            if("iptv-org.github.io".equalsIgnoreCase(host)){
+                if("/iptv/index.m3u".equalsIgnoreCase(path))return true;
+                return "iptv-org-br".equals(id)&&"/iptv/countries/br.m3u".equalsIgnoreCase(path);
+            }
+            return id.matches("ramys-Canais(?:BR0[1-4])?")
+                && "raw.githubusercontent.com".equalsIgnoreCase(host)
+                && path!=null && path.equalsIgnoreCase("/Ramys/Iptv-Brasil-2026/master/"+id.substring(6)+".m3u8");
+        }catch(IllegalArgumentException e){return false;}
     }
-    static boolean needsMigration(JSONObject library, boolean fresh) {
+    static boolean needsMigration(JSONObject library,boolean fresh) {
         JSONArray all=library.optJSONArray("sources");
         if(all==null)return false;
         if(fresh&&all.length()==0)return true;
-        for(int i=0;i<all.length();i++){JSONObject s=all.optJSONObject(i);if(s!=null&&legacy(s))return true;}
+        for(int i=0;i<all.length();i++){
+            JSONObject s=all.optJSONObject(i);
+            if(s!=null&&obsolete(s))return true;
+        }
         return false;
     }
     static boolean migrate(Context c,JSONObject library,boolean fresh)throws Exception {
         if(!needsMigration(library,fresh))return false;
-        MainActivity.Parsed parsed;
-        try(BufferedReader r=new BufferedReader(new InputStreamReader(new GZIPInputStream(
-                Base64.getMimeDecoder().wrap(c.getAssets().open(ASSET))),StandardCharsets.UTF_8),32768)){
-            parsed=MainActivity.parseReader(r,DEFAULT_ID,"");
+        try(BufferedReader r=new BufferedReader(new InputStreamReader(
+                c.getAssets().open(ASSET),StandardCharsets.UTF_8),32768)){
+            return replace(library,fresh,MainActivity.parseReader(r,DEFAULT_ID,""));
         }
-        return replace(library,fresh,parsed);
     }
-    static JSONObject source(String id,String name,String url,boolean enabled,JSONArray entries)throws Exception{
+    static JSONObject source(String id,String name,String url,boolean enabled,JSONArray entries)throws Exception {
         return new JSONObject().put("id",id).put("name",name).put("url",url).put("epg","")
                 .put("enabled",enabled).put("channels",entries);
     }
-    // Same entries, in the same order, as an imported copy. Do not rely on a user-editable name.
-    private static boolean sameEntries(JSONObject s, MainActivity.Parsed parsed) {
-        JSONArray a=s.optJSONArray("channels");
-        if(a==null||a.length()!=parsed.channels.size())return false;
-        for(int i=0;i<a.length();i++){
-            JSONObject x=a.optJSONObject(i);MainActivity.Channel p=parsed.channels.get(i);
-            if(x==null || !p.url.equals(x.optString("url")) || !p.id.equals(x.optString("id"))
-                    || !p.group.equals(x.optString("group")))return false;
+    private static boolean sameEntries(JSONObject source,MainActivity.Parsed parsed) {
+        JSONArray entries=source.optJSONArray("channels");
+        if(entries==null||entries.length()!=parsed.channels.size())return false;
+        for(int i=0;i<entries.length();i++){
+            JSONObject entry=entries.optJSONObject(i);
+            MainActivity.Channel expected=parsed.channels.get(i);
+            if(entry==null||!expected.id.equals(entry.optString("id"))
+                    ||!expected.url.equals(entry.optString("url")))return false;
         }
         return true;
     }
@@ -63,76 +71,70 @@ final class PlaylistDefaults {
         if(!needsMigration(library,fresh))return false;
         if(parsed.channels.isEmpty())throw new IOException("Lista Cajuz vazia");
         JSONArray old=library.getJSONArray("sources");
-        JSONObject imported=null;
         boolean enabled=old.length()==0;
-        String replacementId=DEFAULT_ID;
         Set<String> occupied=new HashSet<>();
+        JSONObject replacement=null;
         for(int i=0;i<old.length();i++){
             JSONObject s=old.getJSONObject(i);
-            if(legacy(s)){
-                enabled|=s.optBoolean("enabled",true);
-                if(DEFAULT_ID.equals(s.optString("id"))) replacementId=DEFAULT_ID;
-            }else{
-                occupied.add(s.optString("id"));
-                if(imported==null&&sameEntries(s,parsed)) imported=s;
+            if(obsolete(s))enabled|=s.optBoolean("enabled",true);
+            else {
+                String id=s.optString("id");
+                occupied.add(id);
+                if(replacement==null&&id.startsWith(DEFAULT_ID)&&sameEntries(s,parsed))replacement=s;
             }
         }
-        if(occupied.contains(replacementId))replacementId="cajuz-pt-es-us";
-        JSONArray entries=new JSONArray();
-        JSONObject replacement;
-        if(imported!=null){
-            replacement=imported;
-        }else{
+        boolean inserted=replacement!=null;
+        if(!inserted){
+            String id=DEFAULT_ID;
+            for(int n=2;occupied.contains(id);n++)id=DEFAULT_ID+"-"+n;
+            JSONArray entries=new JSONArray();
             for(MainActivity.Channel ch:parsed.channels){
                 entries.put(new JSONObject().put("name",ch.name).put("id",ch.id)
                     .put("group",ch.group).put("logo",ch.logo).put("url",ch.url)
                     .put("country",ch.country).put("number",ch.number));
             }
-            replacement=source(replacementId,LABEL,"",enabled,entries);
+            replacement=source(id,LABEL,"",enabled,entries);
         }
-        if(old.length()!=0)preserveMatchingChoices(library,old,replacement);
+        preserveMatchingChoices(library,old,replacement);
         JSONArray next=new JSONArray();
-        boolean inserted=false;
         for(int i=0;i<old.length();i++){
             JSONObject s=old.getJSONObject(i);
-            if(legacy(s)){
-                if(!inserted&&imported==null){next.put(replacement);inserted=true;}
-            }else next.put(s);
+            if(!obsolete(s))next.put(s);
+            else if(!inserted){next.put(replacement);inserted=true;}
         }
-        if(old.length()==0){
-            next.put(replacement);
-            next.put(source("iptv-org-br","IPTV-ORG Brasil","https://iptv-org.github.io/iptv/countries/br.m3u",false,new JSONArray()));
-            next.put(source("ramys-Canais","Canais · IPTV Brasil 2026","https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2026/master/Canais.m3u8",false,new JSONArray()));
-        }
+        if(!inserted)next.put(replacement);
         library.put("sources",next);
         return true;
     }
-    private static String match(MainActivity.Channel c){
-        return c.id.isEmpty()?"url:"+c.url:"id:"+c.id.toLowerCase(java.util.Locale.ROOT);
-    }
-    private static void preserveMatchingChoices(JSONObject root,JSONArray old,JSONObject replacement)throws Exception{
+    private static String normalizedId(MainActivity.Channel c){return c.id.trim().toLowerCase(Locale.ROOT);}
+    private static void preserveMatchingChoices(JSONObject root,JSONArray old,JSONObject replacement)throws Exception {
         String[] fields={"favorites","hidden","shownChannels"};
         Map<String,Set<String>> choices=new HashMap<>();
         boolean any=false;
-        for(String key:fields){Set<String> s=Visibility.readSet(root,key);choices.put(key,s);any|=!s.isEmpty();}
+        for(String key:fields){Set<String> set=Visibility.readSet(root,key);choices.put(key,set);any|=!set.isEmpty();}
         if(!any)return;
-        Map<String,String> byIdentity=new HashMap<>();
-        JSONArray newChannels=replacement.getJSONArray("channels");
-        for(int k=0;k<newChannels.length();k++){
-            MainActivity.Channel dst=LivePreview.decode(replacement,newChannels.getJSONObject(k));
-            byIdentity.putIfAbsent(match(dst),ChannelIdentity.key(dst));
+        Map<String,String> byId=new HashMap<>(),byUrl=new HashMap<>();
+        JSONArray channels=replacement.getJSONArray("channels");
+        for(int i=0;i<channels.length();i++){
+            MainActivity.Channel dst=LivePreview.decode(replacement,channels.getJSONObject(i));
+            String identity=ChannelIdentity.key(dst);
+            if(!dst.id.isEmpty())byId.putIfAbsent(normalizedId(dst),identity);
+            byUrl.putIfAbsent(dst.url,identity);
         }
         for(int i=0;i<old.length();i++){
             JSONObject s=old.getJSONObject(i);
-            if(!legacy(s))continue;
-            JSONArray channels=s.optJSONArray("channels");
-            if(channels==null)continue;
-            for(int k=0;k<channels.length();k++){
-                MainActivity.Channel src=LivePreview.decode(s,channels.getJSONObject(k));String target=byIdentity.get(match(src));
+            if(!obsolete(s))continue;
+            JSONArray entries=s.optJSONArray("channels");
+            if(entries==null)continue;
+            for(int k=0;k<entries.length();k++){
+                MainActivity.Channel src=LivePreview.decode(s,entries.getJSONObject(k));
+                String target=byId.get(normalizedId(src));
+                if(target==null)target=byUrl.get(src.url);
                 if(target==null)continue;
-                for(String key:fields){
-                    Set<String> values=choices.get(key);
-                    if(values.contains(src.key())||values.contains(src.stableKey())||values.contains(ChannelIdentity.key(src)))values.add(target);
+                String key=src.key(), stable=src.stableKey(), identity=ChannelIdentity.key(src);
+                for(String field:fields){
+                    Set<String> values=choices.get(field);
+                    if(values.contains(key)||values.contains(stable)||values.contains(identity))values.add(target);
                 }
             }
         }

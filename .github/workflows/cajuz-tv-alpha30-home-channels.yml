@@ -1,4 +1,4 @@
-name: Cajuz TV alpha30 independent channel pane
+name: Cajuz TV alpha30 channel pane and commercial catalog
 on:
   push:
     branches: [sage/tv-home-channels]
@@ -36,7 +36,8 @@ jobs:
           for project in new; do
             (cd "$project"
              python3 tools/prepare-launcher.py ../upstream
-             gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace)
+             python3 tools/ci/check-commercial-catalog.py app/src/main/assets/cajuz-tv-comercial.m3u
+             gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace)
           done
       - name: Exercise the channel pane with a TV remote
         run: |
