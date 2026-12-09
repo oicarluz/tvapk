@@ -43,24 +43,26 @@ import androidx.compose.ui.unit.*
                                 val c=tile.channel
                                 val selected=focused&&currentItem==tile.id
                                 val onAir=c!=null&&ready&&playing==ChannelIdentity.key(c)
-                                FocusCard(Modifier.weight(1f).fillMaxHeight().homeTile(
-                                    tile.title,selected,onAir,{activate("favorites",tile.id,false)},
-                                    if(tile.longClick!=null)({activate("favorites",tile.id,true)}) else null
-                                ),selected,utility=true){
-                                    if(c==null){
-                                        Box(Modifier.fillMaxSize().padding(horizontal=4.dp),contentAlignment=Alignment.Center){
-                                            Label("+ Favorito",size=16.sp,color=p.secondary)
+                                Box(Modifier.weight(1f).fillMaxHeight()){
+                                    FocusCard(Modifier.fillMaxSize().homeTile(
+                                        tile.title,selected,onAir,{activate("favorites",tile.id,false)},
+                                        if(tile.longClick!=null)({activate("favorites",tile.id,true)}) else null
+                                    ),selected,utility=true){
+                                        if(c==null){
+                                            Box(Modifier.fillMaxSize().padding(horizontal=4.dp),contentAlignment=Alignment.Center){
+                                                Label("+ Favorito",size=16.sp,color=p.secondary)
+                                            }
+                                        }else{
+                                            Column(Modifier.fillMaxSize().padding(horizontal=8.dp,vertical=5.dp),
+                                                horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                                                if(c.logo.isNotBlank())logo(c.logo,Modifier.weight(1f).fillMaxWidth(.8f))
+                                                Label(c.name,size=16.sp,weight=FontWeight.Medium,lines=1)
+                                            }
+                                            if(onAir)Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(6.dp).background(p.accent,CircleShape))
                                         }
-                                    }else{
-                                        Column(Modifier.fillMaxSize().padding(horizontal=8.dp,vertical=5.dp),
-                                            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                                            if(c.logo.isNotBlank())logo(c.logo,Modifier.weight(1f).fillMaxWidth(.8f))
-                                            Label(c.name,size=16.sp,weight=FontWeight.Medium,lines=1)
-                                        }
-                                        if(onAir)Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(6.dp).background(p.accent,CircleShape))
                                     }
                                     if(selected&&layout.atRightEdge(index)){
-                                        Box(Modifier.align(Alignment.CenterEnd).padding(end=5.dp)
+                                        Box(Modifier.align(Alignment.CenterEnd).padding(end=5.dp).zIndex(2f)
                                             .semantics{contentDescription="Seta direita: abrir busca de canais"}){
                                             Label("›",size=18.sp,color=p.secondary)
                                         }
