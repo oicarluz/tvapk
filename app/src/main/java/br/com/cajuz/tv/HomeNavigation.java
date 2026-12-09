@@ -10,6 +10,7 @@ public final class HomeNavigation {
     private String row="hero";
     private HomeLayout.Geometry geometry=HomeLayout.calculate(1280,720);
     private int top;
+    private HomeChannelRows channelRows=new HomeChannelRows(0,0);
     private Crossing crossing;
     private Target railOrigin;
 
@@ -36,7 +37,12 @@ public final class HomeNavigation {
     }
 
     public void sync(Map<String,List<String>> ordered){
-        if(rows.equals(ordered))return;
+        sync(ordered,ordered.getOrDefault("favorites",Collections.emptyList()).size());
+    }
+    void sync(Map<String,List<String>> ordered,int favoriteSectionCount){
+        final HomeChannelRows nextRows=new HomeChannelRows(
+            ordered.getOrDefault("favorites",Collections.emptyList()).size(),favoriteSectionCount);
+        if(rows.equals(ordered)&&channelRows.favorites==nextRows.favorites)return;
         final Crossing prior=crossing;
         final int selectedSlot=prior!=null&&prior.direction==1
             &&prior.dest.row.equals("favorites")&&current(prior.dest)
@@ -54,9 +60,14 @@ public final class HomeNavigation {
             if(!items.contains(last.get(key))){
                 List<String> old=previous.get(key);
                 int index=old==null?0:old.indexOf(last.get(key));
-                last.put(key,items.get(Math.max(0,Math.min(items.size()-1,index))));
+                int next=Math.max(0,Math.min(items.size()-1,index));
+                // Hiding the last favorite advances into the first nonfavorite, not the add card.
+                if(key.equals("favorites")&&index>=0&&items.get(next).equals("fav-add")
+                        &&next+1<items.size())next++;
+                last.put(key,items.get(next));
             }
         }
+        channelRows=nextRows;
         if(!rows.containsKey(row)){row="hero";railOrigin=null;}
         if(prior!=null&&(!contains(prior.source)||!contains(prior.dest))){
             crossing=null;
@@ -81,13 +92,12 @@ public final class HomeNavigation {
     private Target here(){return new Target(row,getItem());}
 
     private void normalizeViewport(){
-        int count=items("favorites").size();
-        int rowCount=(count+HomeLayout.FAVORITE_COLS-1)/HomeLayout.FAVORITE_COLS;
+        int rowCount=channelRows.rows;
         int visible=geometry.visibleFavoriteRows;
         top=Math.max(0,Math.min(top,rowCount-visible));
         int index=index("favorites");
         if(row.equals("favorites")&&index>=0){
-            int focused=index/HomeLayout.FAVORITE_COLS;
+            int focused=channelRows.rowOf(index);
             if(focused<top)top=focused;
             else if(focused>=top+visible)top=focused-visible+1;
         }
@@ -112,6 +122,28 @@ public final class HomeNavigation {
         return true;
     }
     public void clearCrossing(){crossing=null;}
+    boolean atChannelRightEdge(){
+        return row.equals("favorites")&&channelRows.atRightEdge(index(row));
+    }
+    static final class ChannelAnchor {
+        final String id;
+        final int visibleRow;
+        ChannelAnchor(String id,int visibleRow){this.id=id;this.visibleRow=visibleRow;}
+    }
+    ChannelAnchor rememberChannelAnchor(){
+        if(!row.equals("favorites")||index(row)<0)return null;
+        return new ChannelAnchor(getItem(),channelRows.rowOf(index(row))-top);
+    }
+    void restoreChannelAnchor(ChannelAnchor anchor){
+        if(anchor==null||items("favorites").isEmpty())return;
+        int index=index("favorites",anchor.id);
+        // sync() has already chosen the successor when the channel disappeared.
+        if(index<0)index=index("favorites");
+        if(index<0)return;
+        crossing=null;
+        top=channelRows.rowOf(index)-anchor.visibleRow;
+        focus(target("favorites",index));
+    }
     public boolean isRailOpen(){return geometry.sideRail&&row.equals("header")&&railOrigin!=null;}
     void openRail(){
         if(!geometry.sideRail||isRailOpen())return;
@@ -149,10 +181,10 @@ public final class HomeNavigation {
                 }else move(gridVertical(HomeLayout.APP_COLS,delta));
                 return;
             case "favorites":
-                if(delta<0&&index(row)<HomeLayout.FAVORITE_COLS){
+                if(delta<0&&channelRows.rowOf(index(row))==0){
                     if(!geometry.sideRail)move(remembered("header"));
                 }
-                else move(gridVertical(HomeLayout.FAVORITE_COLS,delta));
+                else {int next=channelRows.vertical(index(row),delta);if(next>=0)move(target(row,next));}
                 return;
             default:return;
         }
@@ -196,10 +228,10 @@ public final class HomeNavigation {
                 else move(target(row,index+delta));
                 return;
             case "favorites":
-                int favColumn=index%HomeLayout.FAVORITE_COLS;
+                int favColumn=channelRows.column(index);
                 if(delta<0&&favColumn==0){
-                    cross(closestLeft(geometry.favoriteCenter(index/HomeLayout.FAVORITE_COLS-top)),delta);
-                }else if(favColumn+delta>=0&&favColumn+delta<HomeLayout.FAVORITE_COLS&&index+delta<items(row).size()){
+                    cross(closestLeft(geometry.favoriteCenter(channelRows.rowOf(index)-top)),delta);
+                }else if(favColumn+delta>=0&&index+delta<channelRows.end(channelRows.rowOf(index))){
                     move(target(row,index+delta));
                 }
                 return;
@@ -216,11 +248,11 @@ public final class HomeNavigation {
         if(size==0)return null;
         int best=top;
         float distance=Float.POSITIVE_INFINITY;
-        for(int at=top;at<top+geometry.visibleFavoriteRows&&at*HomeLayout.FAVORITE_COLS<size;at++){
+        for(int at=top;at<top+geometry.visibleFavoriteRows&&at<channelRows.rows;at++){
             float d=Math.abs(y-geometry.favoriteCenter(at-top));
             if(d<distance){best=at;distance=d;}
         }
-        return target("favorites",best*HomeLayout.FAVORITE_COLS);
+        return target("favorites",channelRows.start(best));
     }
     private Target closestLeft(float y){
         Target best=remembered("hero");

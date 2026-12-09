@@ -1,0 +1,148 @@
+name: Cajuz TV alpha30 independent channel pane
+on:
+  push:
+    branches: [sage/tv-home-channels]
+    paths: [.github/workflows/cajuz-tv-alpha30-home-channels.yml]
+permissions:
+  contents: read
+jobs:
+  recents:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: new
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: simbasjungles/free-my-tv
+          ref: eb943afe0b713b2b947c096ee1e7ff0ee0430a40
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Compile channel pane and run JVM tests
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          "$sdk" 'build-tools;35.0.0' 'platforms;android-35'
+          for project in new; do
+            (cd "$project"
+             python3 tools/prepare-launcher.py ../upstream
+             gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace)
+          done
+      - name: Exercise the channel pane with a TV remote
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdk" || sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          avdmanager="$(dirname "$sdk")/avdmanager"
+          images='system-images;android-36;android-tv;x86_64'
+          (set +o pipefail; yes | "$sdk" --licenses >/dev/null)
+          "$sdk" 'emulator' 'platform-tools' "$images"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/cajuz-channels-evidence"
+          device_args=()
+          if "$avdmanager" list device -c | grep -Fxq tv_720p; then device_args+=(--device tv_720p); fi
+          printf 'no\n' | "$avdmanager" create avd --name cajuz_tv_fixture --package "$images" --force "${device_args[@]}"
+          config="$ANDROID_AVD_HOME/cajuz_tv_fixture.avd/config.ini"
+          sed -i -E '/^(hw\.lcd\.(width|height|density)|hw\.initialOrientation|skin\.(name|path))=/d' "$config"
+          printf '%s\n' 'hw.lcd.width=1280' 'hw.lcd.height=720' 'hw.lcd.density=213' 'hw.initialOrientation=landscape' 'skin.name=1280x720' 'skin.path=1280x720' >> "$config"
+          # Let adb provision its runner-local key before the emulator reads the public key.
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$adb" start-server
+          test -s "$HOME/.android/adbkey.pub"
+          "$ANDROID_HOME/emulator/emulator" -avd cajuz_tv_fixture -skin 1280x720 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          booted=0
+          for i in {1..100}; do
+            if [[ "$(timeout 8 "$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]] &&
+               [[ "$(timeout 10 "$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]] &&
+               timeout 15 "$adb" -s emulator-5554 shell pm list features > "$RUNNER_TEMP/atv-features" 2>/dev/null &&
+               grep -qx 'feature:android.software.leanback' "$RUNNER_TEMP/atv-features"; then
+              echo 'Android TV ready: ADB online, boot complete, Leanback present.'
+              booted=1
+              break
+            fi
+            sleep 3
+          done
+          if ((booted!=1)); then
+            "$adb" devices -l || true
+            tail -35 "$RUNNER_TEMP/emulator.log"
+            exit 1
+          fi
+          stable=0
+          for tries in {1..30}; do
+            probe="$(timeout 6 "$adb" -s emulator-5554 shell 'getprop ro.build.version.sdk; getprop sys.boot_completed; wm size' 2>/dev/null | tr -d '\r' || true)"
+            if grep -qx '36' <<< "$probe" && grep -qx '1' <<< "$probe" && grep -Fq 'Physical size: 1280x720' <<< "$probe"; then
+              stable=$((stable+1))
+              if ((stable>=4)); then echo "$probe"; break; fi
+            else
+              stable=0
+            fi
+            sleep 3
+          done
+          if ((stable<4)); then echo 'Android TV transport did not stabilize before fixtures'; exit 1; fi
+          export adb
+          python3 -m venv "$RUNNER_TEMP/visual"
+          "$RUNNER_TEMP/visual/bin/python" -m pip -q install 'Pillow==11.3.0'
+          bash new/tools/ci/channel-ui-proof.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cajuz-home-channels-evidence
+          path: |
+            ${{ runner.temp }}/cajuz-channels-evidence/
+            ${{ runner.temp }}/emulator.log
+            new/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+      - name: Assemble and encrypt private signing handoff
+        working-directory: new
+        run: |
+          set -euo pipefail
+          gradle :app:assembleRelease --stacktrace
+          cat > "$RUNNER_TEMP/alpha30-recipient.pem" <<'PUBLIC_CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEKzCCApOgAwIBAgIUTMWoie7JaGmBAYXVGq8IsA+XjZowDQYJKoZIhvcNAQEL
+          BQAwJTEjMCEGA1UEAwwaQ2FqdXogVFYgYWxwaGEzMCB0cmFuc3BvcnQwHhcNMjYx
+          MjA5MDExODA4WhcNMjYxMjE2MDExODA4WjAlMSMwIQYDVQQDDBpDYWp1eiBUViBh
+          bHBoYTMwIHRyYW5zcG9ydDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGB
+          AN7wh7M/qEAPzU1NqVLX/nukLdbXOAMSWpgjWLkW/fDINdDMGbRyM3PLrRyF7yH+
+          3QUpyxzO0kxLfOe8htFSf+2ib+3KLla14sfenN+T2uVafkjVBqjpeqUt04FhWheV
+          J9dwiReM69M26s7RzgmMbU4l9CkI+ls8Ps2n7k4wjB63lnWwLw+V1YQTSQr7oyai
+          47ULdrve5153zJEAjBSOurCqhmgikuPNyufWLDKO5QFAo6dv3IInb8ENmajHazKq
+          xWlma6Cpz1E/qUWTCClO0hm3VD7zmiRUMFH7/ZkRRVAZ1uO4LevyS7wdOay4wOlK
+          P2hYlz99f8D8PzBq+IgCbnBhPeI9gc/K8oquaspLeQJMG+E8oMGukqp6uxeZvEj+
+          tvZsE2oP25MyJQlAtjtEmfphxtNBvo/GyogAd7attInPjphnGprbnnAnsUXHZPFD
+          DuuHfcoVznb/m/R/rIduOI0FYpQqZkKnehQWshvEynu2unJrF2c711ygx8y2XdON
+          6QIDAQABo1MwUTAdBgNVHQ4EFgQU86vxxoYg7YOXxl5X3gi+L28vQ5swHwYDVR0j
+          BBgwFoAU86vxxoYg7YOXxl5X3gi+L28vQ5swDwYDVR0TAQH/BAUwAwEB/zANBgkq
+          hkiG9w0BAQsFAAOCAYEAmskPiAe/2N0jusenO5e2jAPIerMl5PqZ4/SlpMoipJDm
+          YQ55QWrMzLx8+FwzU/i69iUE5dOQ8bsJHMx10JD9nWBvMiJBbNLJo1K/+CH+yhB7
+          WjhbayqfoFdlyd44bvebcEvlxUsdNNslRqNoIEqvOaiSkol/ieh0b0KQEbhETLSq
+          EDEHKWLtRB2jqHwirubICLcNsGfjiMH2Hjarzx0Ig62HshW9trd4oPD1DcwvfNY2
+          5lNNtMFuBo5pIli3ISw6UMJ1XDN52MIQFfRVq1WpcJlt0j9rjYtJa6nc6yZyuYRq
+          KPrHNztxjqsrV8WbELzPMjwhVogYQedeIAqL31n9Osrwz2giZErd8jLdLLfW4Nf+
+          T7lVjr2Irh6IuHsYZF2RTL7Liu8rchQ8FxVdbjg4SJ5ViDSEjOrcGiEYfuVcnb0i
+          fmQR0MMiflX2iWfYp/C5/n3ZsVq1KxXSd8Ux6EEKAwK6Vho7lsVY2HyHl6WgKnbO
+          0+So2+z5TIDTJvlENR9g
+          -----END CERTIFICATE-----
+          PUBLIC_CERT
+          mkdir -p handoff
+          openssl cms -encrypt -binary -aes256 -in app/build/outputs/apk/release/app-release-unsigned.apk -outform DER -out handoff/Cajuz-TV-1.4.1-alpha30-build.cms "$RUNNER_TEMP/alpha30-recipient.pem"
+          (cd handoff && sha256sum Cajuz-TV-1.4.1-alpha30-build.cms > SHA256SUMS.txt)
+          rm -f app/build/outputs/apk/release/app-release-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cajuz-TV-1.4.1-alpha30-private-handoff
+          path: new/handoff/
+          retention-days: 1
+          if-no-files-found: error

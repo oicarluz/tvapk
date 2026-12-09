@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.*
 
 @Composable internal fun HomeScreen(
     activity:Activity,light:Boolean,playback:HomePlayback,startCard:HomeStartCard,currentRow:String,currentItem:String,
-    favorites:List<HomeTile>,apps:List<HomeTile>,appTools:List<HomeTile>,header:List<HomeTile>,favoriteTopRow:Int,
+    favorites:List<HomeTile>,apps:List<HomeTile>,appTools:List<HomeTile>,header:List<HomeTile>,favoriteTopRow:Int,favoriteSectionCount:Int,
     appRevision:Int,digits:String,numberFeedback:String,controls:Int,
     channelNumber:(MainActivity.Channel?)->String,logo:@Composable (String,Modifier)->Unit,banner:(String)->Bitmap?,
     geometryChanged:(HomeLayout.Geometry)->Unit,activate:(String,String,Boolean)->Unit,openRail:()->Unit,
@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.*
                                 Spacer(Modifier.weight(1f))
                                 HomeClock(sleepText)
                             }
-                            FavoriteGrid(favorites,g,currentRow=="favorites",currentItem,favoriteTopRow,
+                            FavoriteGrid(favorites,favoriteSectionCount,g,currentRow=="favorites",currentItem,favoriteTopRow,
                                 playback.channel?.let{ChannelIdentity.key(it)},playback.ready,logo,activate,Modifier.weight(1f).fillMaxHeight())
                         }
                     }
