@@ -290,11 +290,13 @@ jobs:
               test -s "$out/$tag-${name##*/}"
             done
           }
+          # Consume the whole package dump. A short-circuiting pipeline can
+          # make adb/tr report SIGPIPE even when the version matches.
           installed_at(){
-            dev shell dumpsys package "$pkg" | tr -d '\r' | sed -n 's/^[[:space:]]*firstInstallTime=//p' | sed -n '1p'
+            dev shell dumpsys package "$pkg" | tr -d '\r' | awk '/^[[:space:]]*firstInstallTime=/ && !found { sub(/^[[:space:]]*firstInstallTime=/,""); print; found=1 }'
           }
           version(){
-            dev shell dumpsys package "$pkg" | tr -d '\r' | grep -m 1 -E "versionCode=$1([[:space:]]|$)"
+            dev shell dumpsys package "$pkg" | tr -d '\r' | grep -E "versionCode=$1([[:space:]]|$)"
           }
           version 59
           first="$(installed_at)"
